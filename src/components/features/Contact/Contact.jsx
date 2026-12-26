@@ -233,28 +233,18 @@ export default function Contact() {
       st.textContent = "";
 
       try {
-        const res = await fetch(
-          "https://formsubmit.co/ajax/rashidiparsa82@gmail.com",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body: JSON.stringify({
-              name,
-              phone,
-              message,
-              _subject: `پیام جدید از سایت Rok Studio — ${name}`,
-              _template: "table",
-              _captcha: "false",
-            }),
-          }
-        );
+        const res = await fetch("/api/contact", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ name, phone, message }),
+        });
 
         const data = await res.json().catch(() => null);
-        if (!res.ok || (data && data.success === "false")) {
-          throw new Error(data?.message || "Failed to send message");
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || "Failed to send message");
         }
 
         order.forEach((n) => {
