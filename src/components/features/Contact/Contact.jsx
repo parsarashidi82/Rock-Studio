@@ -213,13 +213,13 @@ export default function Contact() {
     kb.addEventListener("pointerdown", handleKbPointerdown);
 
     /* ---------- Form Submit ---------- */
-    const handleFormSubmit = (e) => {
+    const handleFormSubmit = async (e) => {
       e.preventDefault();
-      if (
-        !F.name?.value.trim() ||
-        !F.phone?.value.trim() ||
-        !F.message?.value.trim()
-      ) {
+      const name = F.name?.value.trim() || "";
+      const phone = F.phone?.value.trim() || "";
+      const message = F.message?.value.trim() || "";
+
+      if (!name || !phone || !message) {
         st.className = "err";
         st.textContent = "Please fill in all three fields.";
         return;
@@ -229,19 +229,48 @@ export default function Contact() {
         b.disabled = true;
         b.textContent = "Sending…";
       }
+      st.className = "";
       st.textContent = "";
 
-      setTimeout(() => {
+      try {
+        const res = await fetch(
+          "https://formsubmit.co/ajax/rashidiparsa82@gmail.com",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              name,
+              phone,
+              message,
+              _subject: `پیام جدید از سایت Rok Studio — ${name}`,
+              _template: "table",
+              _captcha: "false",
+            }),
+          }
+        );
+
+        const data = await res.json().catch(() => null);
+        if (!res.ok || (data && data.success === "false")) {
+          throw new Error(data?.message || "Failed to send message");
+        }
+
         order.forEach((n) => {
           if (F[n]) F[n].value = "";
         });
+        st.className = "";
+        st.textContent = "Sent. We’ll get back to you soon.";
+      } catch {
+        st.className = "err";
+        st.textContent = "Could not send message. Please try again.";
+      } finally {
         if (b) {
           b.disabled = false;
           b.textContent = "Send message";
         }
-        st.className = "";
-        st.textContent = "Sent. We’ll get back to you soon.";
-      }, 900);
+      }
     };
     form.addEventListener("submit", handleFormSubmit);
 
