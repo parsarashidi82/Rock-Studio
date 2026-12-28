@@ -51,9 +51,31 @@ export function createContactTurnstileController(opts) {
   let userEngaged = false;
   let retryTimer = null;
   let pendingTimer = null;
+  let runningWatchdog = null;
   let scriptCleanup = null;
   let scriptRequested = false;
   let destroyed = false;
+
+  // اگر execute() بدون فراخوانی هیچ کالبکی (callback / error-callback / timeout-callback)
+  // معلق بماند، کاربر نباید تا ابد در حالت خاموش بدون دکمه Retry بماند.
+  const RUNNING_WATCHDOG_MS = 55_000;
+
+  const cancelRunningWatchdog = () => {
+    if (runningWatchdog !== null) {
+      clearTimer(runningWatchdog);
+      runningWatchdog = null;
+    }
+  };
+
+  const armRunningWatchdog = () => {
+    cancelRunningWatchdog();
+    if (pendingSubmit) return; // مسیر ارسال در صف، تایمر ۱۲۰ ثانیه‌ای خودش را دارد
+    runningWatchdog = setTimer(() => {
+      runningWatchdog = null;
+      if (destroyed || status !== "running" || pendingSubmit) return;
+      handleTimeout();
+    }, RUNNING_WATCHDOG_MS);
+  };
 
   const cancelPendingTimer = () => {
     if (pendingTimer !== null) {
@@ -121,6 +143,7 @@ export function createContactTurnstileController(opts) {
 
   const onScriptError = () => {
     if (destroyed) return;
+    cancelRunningWatchdog();
     status = "script-error";
     token = "";
     scriptRequested = false;
@@ -134,7 +157,7 @@ export function createContactTurnstileController(opts) {
     }
     cancelPending();
     onStatus(
-      "Security script couldn't load. Your network or an ad-blocker/privacy extension may be blocking challenges.cloudflare.com. Change network or click Retry.",
+      "Security script couldn't load. Your network or an ad-blocker/privacy extension may be blocking challenges.cloudflare.com. Switch networks (mobile hotspot / VPN) or click Retry.",
       true
     );
     onRetryVisibility(true);
@@ -170,14 +193,18 @@ export function createContactTurnstileController(opts) {
       }
       token = "";
       status = "running";
+      cancelRunningWatchdog();
       win.turnstile.execute(widgetId);
+      if (status === "running") armRunningWatchdog();
     } catch (err) {
+      cancelRunningWatchdog();
       handleWidgetError(err?.code || "");
     }
   }
 
   function handleToken(nextToken) {
     if (destroyed) return;
+    cancelRunningWatchdog();
     token = nextToken || "";
     status = token ? "ready" : "idle";
     autoRetries = 0;
@@ -192,6 +219,7 @@ export function createContactTurnstileController(opts) {
 
   function handleExpired() {
     if (destroyed) return;
+    cancelRunningWatchdog();
     token = "";
     status = "expired";
     if (pendingSubmit) {
@@ -201,11 +229,12 @@ export function createContactTurnstileController(opts) {
 
   function handleTimeout() {
     if (destroyed) return;
+    cancelRunningWatchdog();
     token = "";
     status = "error";
     cancelPending();
     onStatus(
-      'Security check timed out. Click "Retry security check" below to try again.',
+      'Security check timed out. Click "Retry security check" — if it keeps failing, try an Incognito window (extensions off) or another network (mobile hotspot / VPN).',
       true
     );
     onRetryVisibility(true);
@@ -214,6 +243,7 @@ export function createContactTurnstileController(opts) {
 
   function handleUnsupported() {
     if (destroyed) return;
+    cancelRunningWatchdog();
     token = "";
     status = "error";
     cancelPending();
@@ -227,6 +257,7 @@ export function createContactTurnstileController(opts) {
 
   function handleWidgetError(errorCode) {
     if (destroyed) return true;
+    cancelRunningWatchdog();
     token = "";
     status = "error";
     const code = String(errorCode || "");
@@ -256,7 +287,7 @@ export function createContactTurnstileController(opts) {
       );
     } else {
       onStatus(
-        `Security check couldn't complete${code ? ` (code ${code})` : ""}. Click "Retry security check" — if it keeps failing, try an Incognito window (extensions off) or another network.`,
+        `Security check couldn't complete${code ? ` (code ${code})` : ""}. Click "Retry security check" — if it keeps failing, try an Incognito window (extensions off) or another network (mobile hotspot / VPN).`,
         true
       );
     }
@@ -307,6 +338,7 @@ export function createContactTurnstileController(opts) {
       pendingSubmit = true;
       userEngaged = true;
       autoRetries = 0;
+      cancelRunningWatchdog(); // مسیر ارسال در صف، تایمر ۱۲۰ ثانیه‌ای خودش را دارد
       onRetryVisibility(false);
       onStatus("Completing security check…", false);
       onPendingChange(true);
@@ -317,7 +349,7 @@ export function createContactTurnstileController(opts) {
         pendingSubmit = false;
         status = "error";
         onStatus(
-          'Security check is taking too long. Click "Retry security check" — or try an Incognito window / another network.',
+          'Security check is taking too long. Click "Retry security check" — or try an Incognito window / another network (mobile hotspot / VPN).',
           true
         );
         onRetryVisibility(true);
@@ -329,6 +361,7 @@ export function createContactTurnstileController(opts) {
 
     /** ریست ویجت پس از هر ارسال (توکن یکبارمصرف است) */
     resetAfterUse() {
+      cancelRunningWatchdog();
       token = "";
       status = "idle";
       autoRetries = 0;
@@ -372,6 +405,7 @@ export function createContactTurnstileController(opts) {
       destroyed = true;
       clearRetryTimer();
       cancelPendingTimer();
+      cancelRunningWatchdog();
       if (scriptCleanup) {
         try {
           scriptCleanup();

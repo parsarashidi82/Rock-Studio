@@ -68,9 +68,12 @@ function createHarness({ withTurnstileLoaded = true, siteKey = "0x4AAAAAAA_test_
 
   const opts = () => calls.render[0]?.opts;
   const runTimers = (ms) => {
-    for (const t of timers.splice(0)) {
-      if (!t.cancelled && (ms === undefined || t.ms <= ms)) t.fn();
+    const due = timers.filter((t) => !t.cancelled && (ms === undefined || t.ms <= ms));
+    for (const t of due) {
+      const i = timers.indexOf(t);
+      if (i !== -1) timers.splice(i, 1);
     }
+    for (const t of due) t.fn();
   };
   const succeedWith = (token = "tok-123") => {
     const id = controller.getSnapshot().widgetId;
@@ -369,4 +372,100 @@ test("destroy removes widget, cleans script listeners, and blocks any late callb
   h.opts().callback("late-token");
   assert.equal(h.events.filter((e) => e.type === "submit-ready").length, 0);
   assert.equal(h.controller.getToken(), "");
+});
+
+test("silent running challenge gets a bounded watchdog so Retry never stays hidden forever", () => {
+  const h = createHarness();
+  h.controller.init();
+  h.controller.engage();
+  assert.equal(h.controller.getSnapshot().status, "running");
+
+  // تا ۵۴٫۹۹۹ ثانیه هیچ پیام یا دکمه‌ای ظاهر نشود تا کالبک‌های واقعی Turnstile فرصت داشته باشند
+  h.runTimers(54_999);
+  assert.equal(h.events.filter((e) => e.type === "status").length, 0);
+  assert.equal(h.lastRetryVisible()?.visible ?? false, false);
+
+  h.runTimers(55_000);
+  assert.equal(h.controller.getSnapshot().status, "error");
+  assert.match(h.lastStatus().text, /timed out/i);
+  assert.match(h.lastStatus().text, /mobile hotspot \/ VPN/);
+  assert.equal(h.lastStatus().isError, true);
+  assert.equal(h.lastRetryVisible().visible, true);
+  assert.equal(h.lastPending().pending, false);
+
+  // واچ‌داگ پس از آتش‌گرفتن دوباره برنامه‌ریزی نشود
+  const executeBefore = h.calls.execute.length;
+  h.runTimers(300_000);
+  assert.equal(h.calls.execute.length, executeBefore);
+});
+
+test("watchdog is cancelled on token, terminal callbacks, resetAfterUse, queued submit, and destroy", () => {
+  const tokenCase = createHarness();
+  tokenCase.controller.init();
+  tokenCase.controller.engage();
+  tokenCase.succeedWith("tok-ok");
+  tokenCase.runTimers(300_000);
+  assert.equal(tokenCase.controller.getToken(), "tok-ok");
+  assert.equal(tokenCase.events.filter((e) => e.type === "status").length, 0);
+
+  const errorCase = createHarness();
+  errorCase.controller.init();
+  errorCase.controller.engage();
+  assert.equal(errorCase.opts()["error-callback"]("300030"), true);
+  errorCase.runTimers(3000); // ریترای خودکار ۲.۵ ثانیه‌ای
+  errorCase.opts()["timeout-callback"]();
+  const statusCountBefore = errorCase.events.filter((e) => e.type === "status").length;
+  errorCase.runTimers(300_000);
+  assert.equal(errorCase.events.filter((e) => e.type === "status").length, statusCountBefore);
+  assert.equal(errorCase.calls.execute.length, 2);
+
+  const expiredCase = createHarness();
+  expiredCase.controller.init();
+  expiredCase.controller.engage();
+  expiredCase.opts()["expired-callback"]();
+  expiredCase.runTimers(300_000);
+  assert.equal(expiredCase.events.filter((e) => e.type === "status").length, 0);
+
+  const resetCase = createHarness();
+  resetCase.controller.init();
+  resetCase.controller.engage();
+  resetCase.controller.resetAfterUse();
+  resetCase.runTimers(300_000);
+  assert.equal(resetCase.events.filter((e) => e.type === "status").length, 0);
+
+  // هنگامی که ارسال در صف است تایمر ۱۲۰ ثانیه‌ای مسئول است و واچ‌داگ ۵۵ ثانیه‌ای نباید دخالت کند
+  const queuedCase = createHarness();
+  queuedCase.controller.init();
+  queuedCase.controller.queueSubmitUntilToken();
+  queuedCase.runTimers(60_000);
+  assert.equal(queuedCase.controller.getSnapshot().pendingSubmit, true);
+  assert.equal(queuedCase.events.filter((e) => e.type === "status").length, 1);
+  queuedCase.runTimers(120_000);
+  assert.equal(queuedCase.controller.getSnapshot().pendingSubmit, false);
+  assert.match(queuedCase.lastStatus().text, /taking too long/i);
+  assert.equal(queuedCase.lastRetryVisible().visible, true);
+
+  const destroyCase = createHarness();
+  destroyCase.controller.init();
+  destroyCase.controller.engage();
+  destroyCase.controller.destroy();
+  destroyCase.runTimers(300_000);
+  assert.equal(destroyCase.events.filter((e) => e.type === "status").length, 0);
+});
+
+test("manual Retry re-arms the watchdog after a silent hang", () => {
+  const h = createHarness();
+  h.controller.init();
+  h.controller.engage();
+  h.runTimers(55_000);
+  assert.equal(h.lastRetryVisible().visible, true);
+
+  h.controller.retryManually();
+  assert.equal(h.controller.getSnapshot().status, "running");
+  assert.equal(h.lastRetryVisible().visible, false);
+  h.runTimers(54_999);
+  assert.equal(h.events.filter((e) => e.type === "retry-visible").at(-1).visible, false);
+  h.runTimers(55_000);
+  assert.equal(h.lastRetryVisible().visible, true);
+  assert.equal(h.calls.execute.length, 2);
 });

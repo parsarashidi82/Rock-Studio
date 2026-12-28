@@ -98,6 +98,8 @@ export default function Contact() {
     };
 
     const setTsStatus = (text, isError = false) => {
+      // پیام وضعیت پس‌زمینه امنیتی (مثل «در حال تلاش مجدد…») نباید خطای اعتبارسنجی فیلدها را بپوشاند
+      if (!isError && st.className === "err" && st.dataset.tsError !== "1") return;
       st.dataset.tsError = "1";
       st.className = isError ? "err" : "";
       st.textContent = text;
@@ -466,9 +468,10 @@ export default function Contact() {
     tsController?.init();
 
     const clearError = () => {
-      if (st.className === "err" && st.dataset.tsError !== "1") {
+      if (st.className === "err") {
         st.className = "";
         st.textContent = "";
+        delete st.dataset.tsError;
       }
     };
     order.forEach((n) => F[n]?.addEventListener("input", clearError));
