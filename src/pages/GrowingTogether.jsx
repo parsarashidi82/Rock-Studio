@@ -60,6 +60,8 @@ export default function GrowingTogether() {
   const modalOpenRef = useRef(false);
   const worldReqSeqRef = useRef(0);
   const worldAbortRef = useRef(null);
+  // بازدیدهایی که در همین نشست مرورگر برای کاربر فعلی ثبت شده‌اند (برای جلوگیری از ارسال درخواست تکراری در کلیک‌های پیاپی)
+  const viewedTreesRef = useRef(new Set());
 
   const [planetId, setPlanetId] = useState(1);
   const [user, setUser] = useState(null);
@@ -200,8 +202,13 @@ export default function GrowingTogether() {
       },
       onSelectTree: async (tree, island) => {
         setSelected({ tree, island });
-        // بازدید صاحب درخت توسط خودش ثبت نمی‌شود
-        if (userRef.current && tree.ownerId === userRef.current.id) return;
+        const viewer = userRef.current;
+        // بازدید فقط برای کاربر لاگین‌شده (به‌جز صاحب درخت) حساب می‌شود
+        if (!viewer || tree.ownerId === viewer.id) return;
+        const viewKey = `${viewer.id}:${tree.id}`;
+        // جلوگیری از ارسال درخواست پیاپی برای همان درخت در این نشست؛ سرور هم با جدول UNIQUE تضمین یکتا بودن دائمی را می‌دهد
+        if (viewedTreesRef.current.has(viewKey)) return;
+        viewedTreesRef.current.add(viewKey);
         try {
           const data = await fetchJson(`/api/gt/trees/${tree.id}/interact`, {
             method: "POST",
@@ -224,7 +231,8 @@ export default function GrowingTogether() {
             );
           }
         } catch {
-          // ثبت بازدید غیربحرانی است
+          // ثبت بازدید غیربحرانی است؛ در صورت خطای موقت کلید آزاد می‌شود تا تلاش مجدد ممکن باشد
+          viewedTreesRef.current.delete(viewKey);
         }
       },
     });

@@ -226,6 +226,19 @@ test("interact endpoint validates method, tree id, auth for likes and action typ
   await interactHandler(unauthLike.req, unauthLike.res);
   assert.equal(unauthLike.res.statusCode, 401);
 
+  // بازدید بدون ورود → ۴۰۱ و بدون هیچ اتصال دیتابیسی (کلیک ناشناس دیگر بازدید ثبت نمی‌کند)
+  for (const ip of ["192.0.2.93", "192.0.2.94", "192.0.2.95"]) {
+    const unauthView = mockReqRes({
+      method: "POST",
+      query: { id: "1" },
+      body: { action: "view" },
+      ip,
+    });
+    await interactHandler(unauthView.req, unauthView.res);
+    assert.equal(unauthView.res.statusCode, 401);
+    assert.match(unauthView.res.body.error, /sign in/i);
+  }
+
   // اکشن نامعتبر → ۴۰۰
   const badAction = mockReqRes({
     method: "POST",

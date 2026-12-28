@@ -7,6 +7,8 @@ import { toEnglishDigits, sanitizePhoneInput } from "@/lib/digits";
 import { fetchJson } from "@/lib/fetchJson";
 
 const MAX_LENGTHS = { name: 80, phone: 24, message: 3000 };
+// اگر در Vercel متغیر VITE_TURNSTILE_SITE_KEY تنظیم نشده باشد، ویجت کاملاً غیرفعال است و هیچ اسکریپتی لود نمی‌شود
+const TURNSTILE_SITE_KEY = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || "").trim();
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const win = (p, a, b) => clamp((p - a) / (b - a));
@@ -50,6 +52,7 @@ export default function Contact() {
   const ripRef = useRef(null);
   const formRef = useRef(null);
   const stRef = useRef(null);
+  const turnstileRef = useRef(null);
 
   const elsRef = useRef({});
   const timersRef = useRef({});
@@ -76,6 +79,47 @@ export default function Contact() {
       message: form.querySelector("[name=message]"),
     };
     const order = ["name", "phone", "message"];
+
+    let isSendingForm = false;
+    let formCooldownTimer = null;
+    let turnstileWidgetId = null;
+    let turnstileScriptEl = null;
+
+    const renderTurnstileWidget = () => {
+      if (!turnstileRef.current || !window.turnstile || turnstileWidgetId !== null) return;
+      turnstileWidgetId = window.turnstile.render(turnstileRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        theme: "dark",
+      });
+    };
+
+    if (TURNSTILE_SITE_KEY) {
+      if (window.turnstile) {
+        renderTurnstileWidget();
+      } else {
+        turnstileScriptEl = document.querySelector('script[data-contact-turnstile="1"]');
+        if (!turnstileScriptEl) {
+          turnstileScriptEl = document.createElement("script");
+          turnstileScriptEl.src =
+            "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+          turnstileScriptEl.async = true;
+          turnstileScriptEl.defer = true;
+          turnstileScriptEl.dataset.contactTurnstile = "1";
+          document.head.appendChild(turnstileScriptEl);
+        }
+        turnstileScriptEl.addEventListener("load", renderTurnstileWidget);
+      }
+    }
+
+    const resetTurnstileWidget = () => {
+      try {
+        if (window.turnstile && turnstileWidgetId !== null) {
+          window.turnstile.reset(turnstileWidgetId);
+        }
+      } catch {
+        // ignore widget reset errors
+      }
+    };
 
     formStartedAtRef.current = Date.now();
 
@@ -231,8 +275,29 @@ export default function Contact() {
     kb.addEventListener("pointerdown", handleKbPointerdown);
 
     /* ---------- Form Submit ---------- */
+    const startFormCooldown = (seconds) => {
+      const b = form.querySelector(".send");
+      if (!b) return;
+      if (formCooldownTimer) clearInterval(formCooldownTimer);
+      let remaining = seconds;
+      b.disabled = true;
+      b.textContent = `Please wait (${remaining}s)`;
+      formCooldownTimer = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          clearInterval(formCooldownTimer);
+          formCooldownTimer = null;
+          b.disabled = false;
+          b.textContent = "Send message";
+        } else {
+          b.textContent = `Please wait (${remaining}s)`;
+        }
+      }, 1000);
+    };
+
     const handleFormSubmit = async (e) => {
       e.preventDefault();
+      if (isSendingForm || formCooldownTimer) return;
       const name = F.name?.value.trim() || "";
       const phone = sanitizePhoneInput(F.phone?.value.trim() || "").trim();
       if (F.phone) F.phone.value = phone;
@@ -256,7 +321,22 @@ export default function Contact() {
         st.textContent = validationError;
         return;
       }
+      let turnstileToken;
+      if (TURNSTILE_SITE_KEY) {
+        turnstileToken =
+          window.turnstile && turnstileWidgetId !== null
+            ? window.turnstile.getResponse(turnstileWidgetId)
+            : "";
+        if (!turnstileToken) {
+          st.className = "err";
+          st.textContent =
+            "Security check is still loading. Please wait a moment and try again.";
+          return;
+        }
+      }
+
       const b = form.querySelector(".send");
+      isSendingForm = true;
       if (b) {
         b.disabled = true;
         b.textContent = "Sending…";
@@ -274,7 +354,14 @@ export default function Contact() {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({ name, phone, message, website, elapsedMs }),
+          body: JSON.stringify({
+            name,
+            phone,
+            message,
+            website,
+            elapsedMs,
+            ...(turnstileToken ? { turnstileToken } : {}),
+          }),
         });
 
         if (!data?.ok) {
@@ -287,14 +374,21 @@ export default function Contact() {
         formStartedAtRef.current = Date.now();
         st.className = "";
         st.textContent = "Sent. We’ll get back to you soon.";
+        // مکث ۶۰ ثانیه‌ای بعد از ارسال موفق برای جلوگیری از کلیک‌های پیاپی یا ارسال چندباره
+        startFormCooldown(60);
       } catch (err) {
         st.className = "err";
         st.textContent =
           err?.message && err.message.length < 140
             ? err.message
             : "Could not send message. Please try again.";
+        if (err?.status === 429) {
+          startFormCooldown(30);
+        }
       } finally {
-        if (b) {
+        isSendingForm = false;
+        resetTurnstileWidget();
+        if (b && !formCooldownTimer) {
           b.disabled = false;
           b.textContent = "Send message";
         }
@@ -393,6 +487,18 @@ export default function Contact() {
       document.removeEventListener("visibilitychange", syncLoopState);
       Object.values(timersRef.current).forEach((id) => clearTimeout(id));
       timersRef.current = {};
+      if (formCooldownTimer) clearInterval(formCooldownTimer);
+      if (turnstileScriptEl) {
+        turnstileScriptEl.removeEventListener("load", renderTurnstileWidget);
+      }
+      try {
+        if (window.turnstile && turnstileWidgetId !== null) {
+          window.turnstile.remove(turnstileWidgetId);
+          turnstileWidgetId = null;
+        }
+      } catch {
+        // ignore widget cleanup errors
+      }
       order.forEach((n) => {
         F[n]?.removeEventListener("focus", focusHandlers[n]);
         F[n]?.removeEventListener("input", clearError);
@@ -727,7 +833,12 @@ export default function Contact() {
         <div className="stage">
           <div className="glow" ref={glowRef} />
           <div className="wrap">
-            <ContactForm formRef={formRef} stRef={stRef} />
+            <ContactForm
+              formRef={formRef}
+              stRef={stRef}
+              turnstileRef={turnstileRef}
+              turnstileSiteKey={TURNSTILE_SITE_KEY}
+            />
             <ContactKeyboard
               kbwRef={kbwRef}
               kbRef={kbRef}

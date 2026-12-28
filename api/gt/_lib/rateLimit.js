@@ -3,7 +3,9 @@
  * برای حفاظت از اندپوینت‌های حساس در برابر اسپم و حملات Brute-force.
  *
  * نکته محیط Serverless: این محدودکننده در سطح هر اینستنس گرم (Warm Instance) کار می‌کند
- * و لایه اول دفاع است؛ برای سقف سراسری دقیق می‌توان در آینده از Upstash Redis استفاده کرد.
+ * و لایه اول دفاع است؛ برای سقف سراسری دقیق بین تمام اینستنس‌ها می‌توان Upstash Redis یا
+ * ذخیره‌سازی در دیتابیس اضافه کرد. محدودیت‌های کلیدی (مثل شماره تلفن یا هش محتوای تکراری)
+ * از کلیدهای مستقل از IP در همین ماژول استفاده می‌کنند تا حتی با تغییر IP هم کار کنند.
  */
 const MAX_BUCKETS = 5000;
 
@@ -35,39 +37,67 @@ export function getClientIp(req) {
   );
 }
 
-export function checkRateLimit(req, key, limit = 20, windowMs = 60_000, now = Date.now()) {
-  const map = getMap();
-
-  // جلوگیری از رشد بی‌نهایت حافظه در اینستنس‌های طولانی‌عمر
-  if (map.size >= MAX_BUCKETS) {
-    for (const [k, v] of map) {
-      if (now - v.start > windowMs) map.delete(k);
-    }
-    // اگر هنوز پر بود، قدیمی‌ترین ورودی‌ها را حذف کن
-    while (map.size >= MAX_BUCKETS) {
-      const oldestKey = map.keys().next().value;
-      if (oldestKey === undefined) break;
-      map.delete(oldestKey);
-    }
+function pruneMap(map, now, windowMs) {
+  if (map.size < MAX_BUCKETS) return;
+  for (const [k, v] of map) {
+    const expiry = v.resetAt ?? v.start + windowMs;
+    if (now >= expiry) map.delete(k);
   }
+  // اگر هنوز پر بود، قدیمی‌ترین ورودی‌ها را حذف کن
+  while (map.size >= MAX_BUCKETS) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
 
-  const bucketKey = `${key}:${getClientIp(req)}`;
-  const entry = map.get(bucketKey);
+/**
+ * مصرف یک واحد از سهمیه یک کلید دلخواه (اتمیک و همگام در رشته اجرا).
+ */
+export function consumeKeyLimit(key, limit, windowMs, now = Date.now()) {
+  const map = getMap();
+  pruneMap(map, now, windowMs);
 
-  if (!entry || now - entry.start >= windowMs) {
-    map.set(bucketKey, { start: now, count: 1 });
+  const entry = map.get(key);
+  if (!entry || now >= (entry.resetAt ?? entry.start + windowMs)) {
+    map.set(key, { start: now, resetAt: now + windowMs, count: 1 });
     return { allowed: true, remaining: Math.max(0, limit - 1), retryAfter: 0 };
   }
 
-  entry.count += 1;
-  if (entry.count > limit) {
+  // درخواست‌های ردشده شمارنده را افزایش نمی‌دهند تا retryAfter ثابت بماند و refund دقیق کار کند
+  if (entry.count >= limit) {
     return {
       allowed: false,
       remaining: 0,
-      retryAfter: Math.max(1, Math.ceil((entry.start + windowMs - now) / 1000)),
+      retryAfter: Math.max(
+        1,
+        Math.ceil(((entry.resetAt ?? entry.start + windowMs) - now) / 1000)
+      ),
     };
   }
-  return { allowed: true, remaining: Math.max(0, limit - entry.count), retryAfter: 0 };
+
+  entry.count += 1;
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - entry.count),
+    retryAfter: 0,
+  };
+}
+
+/**
+ * بازپس گرفتن سهمیه‌ای که مصرف شد ولی عملیات اصلی (مثل ارسال SMTP) ناموفق بود؛
+ * تا کاربر واقعی به خاطر خطای سرور سهمیه خود را از دست ندهد.
+ */
+export function refundKeyLimit(key) {
+  const map = getMap();
+  const entry = map.get(key);
+  if (!entry) return;
+  if (entry.count <= 1) map.delete(key);
+  else entry.count -= 1;
+}
+
+export function checkRateLimit(req, key, limit = 20, windowMs = 60_000, now = Date.now()) {
+  return consumeKeyLimit(`${key}:${getClientIp(req)}`, limit, windowMs, now);
 }
 
 /** پاک‌سازی کش محدودکننده (مخصوص تست‌ها) */

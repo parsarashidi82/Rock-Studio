@@ -1,6 +1,6 @@
 # 🏛️ راهنمای جامع معماری نرم‌افزار و توسعه استودیو رُک (Rok Studio Architecture Guide)
 
-> **نسخه معماری:** `0.17.0`  
+> **نسخه معماری:** `0.17.1`  
 > **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (Node 24), TiDB Cloud / MySQL  
 > **پالت اختصاصی:** مشکی سایبری عمیق (`#050508`) و فیروزه‌ای الکتریک نئونی (`#67E8F9`)
 
@@ -15,16 +15,16 @@ Rock-Studio/
 ├── api/                          # توابع Serverless ورسل (Node.js ESM — روی Vercel سرو می‌شوند)
 │   ├── contact.js                # POST /api/contact — ارسال ایمیل Gmail SMTP با Honeypot و Rate Limit
 │   └── gt/                       # APIهای کمپین Growing Together
-│       ├── _lib/                 # auth.js, campaign.js, db.js, pixelArt.js, rateLimit.js, validation.js
+│       ├── _lib/                 # auth.js, campaign.js, db.js, pixelArt.js, rateLimit.js, validation.js, views.js, contactGuard.js
 │       ├── auth/                 # register.js, login.js, logout.js, me.js
 │       ├── campaign.js           # GET /api/gt/campaign
 │       ├── trees.js              # GET و POST /api/gt/trees
 │       └── trees/[id]/interact.js # POST /api/gt/trees/:id/interact (view, like, unlike)
 │
 ├── database/
-│   └── schema.sql                # اسکیمای جداول MySQL/TiDB (users, islands, trees, tree_likes, campaign_stages, campaign_state)
+│   └── schema.sql                # اسکیمای جداول MySQL/TiDB (users, islands, trees, tree_likes, tree_views, campaign_stages, campaign_state)
 ├── public/                       # استاتیک‌های ریشه دامنه: favicon.svg, og-image.png, sitemap.xml, robots.txt
-├── tests/                        # تست‌های خودکار node:test (pixelArt, rateLimit, auth, campaign, contact, handlers)
+├── tests/                        # تست‌های خودکار node:test (pixelArt, rateLimit, auth, campaign, contact, handlers, views)
 │
 ├── src/
 │   ├── assets/                   # است‌های بهینه، تصاویر مدرن WebP و کلیپ‌های MP4
@@ -179,7 +179,7 @@ flowchart TD
 
 | متد و مسیر | توضیح | نکات امنیتی و پایداری |
 | :--- | :--- | :--- |
-| `POST /api/contact` | ارسال ایمیل فرم تماس به `GMAIL_USER` از طریق Gmail SMTP | `Cache-Control: no-store`، Rate Limit پنج پیام در ۱۰ دقیقه به ازای هر IP (`x-vercel-forwarded-for` جعل‌ناپذیر در اولویت اول)، Honeypot (`website`) و تله زمانی `< 1200ms` با پاسخ `200 {ok:true}` کاذب بدون ارسال ایمیل، حذف CRLF از نام (ضد Header Injection)، Escape کامل HTML، استخر اتصال SMTP کش‌شده روی `globalThis` |
+| `POST /api/contact` | ارسال ایمیل فرم تماس به `GMAIL_USER` از طریق Gmail SMTP | `Cache-Control: no-store`، تمام لایه‌های ضداسپم در `contactGuard.js` **قبل از SMTP**: Honeypot (`website`) و تله زمانی `< 2000ms` با پاسخ `200 {ok:true}` کاذب بدون مصرف سهمیه، سقف ۲۰ تلاش نامعتبر در ۱۰ دقیقه برای هر IP، و سهمیه‌های ارسال معتبر (مکث ۶۰ ثانیه و ۳ پیام/۱۰ دقیقه برای هر IP، ۲ پیام/ساعت و ۵ پیام/روز برای هر شماره تماس مستقل از IP، رد بی‌صدا پیام تکراری ۶ ساعته با هش SHA-256 نرمال‌شده، و ترمز سراسری ۴۰ ایمیل/ساعت هر اینستنس)؛ بازپس گرفتن خودکار سهمیه (`refund`) در خطای SMTP؛ پشتیبانی اختیاری Cloudflare Turnstile با `TURNSTILE_SECRET_KEY` (همراه `VITE_TURNSTILE_SITE_KEY` سمت کلاینت)؛ حذف CRLF از نام، Escape کامل HTML، استخر اتصال SMTP کش‌شده روی `globalThis` |
 | `POST /api/gt/auth/register` | ساخت کاربر و جزیره اختصاصی او در تراکنش اتمیک | بررسی `JWT_SECRET` و اعتبارسنجی ورودی (`@` ممنوع در نام کاربری، رمز ۶ تا ۷۲ کاراکتر) **قبل** از باز کردن تراکنش؛ هش bcrypt با cost=10؛ امضای توکن قبل از `commit`؛ خطای `ER_DUP_ENTRY` تبدیل به `409` |
 | `POST /api/gt/auth/login` | ورود با نام کاربری یا ایمیل و رمز | تشخیص ایمیل با `@` (جستجوی lowercase در ستون `email` در برابر `username`)، مقایسه با bcrypt، صدور کوکی `gt_session` (`HttpOnly`, `SameSite=Lax`, `Secure` در پروداکشن، ۱۴ روزه) |
 | `POST /api/gt/auth/logout` | خروج کاربر و پاک‌سازی کوکی | `Max-Age=0` و `HttpOnly` با همان ویژگی‌های کوکی ورود |
@@ -187,7 +187,7 @@ flowchart TD
 | `GET /api/gt/campaign` | وضعیت زنده مراحل و سیاره‌های بازشده | فقط خواندنی (`persist: false` — هیچ نوشتنی در مسیر GET انجام نمی‌شود)؛ محاسبه بر پایه `COUNT(*)` واقعی جدول `trees` |
 | `GET /api/gt/trees?planet=1` | دریافت جزیره‌ها و درخت‌های یک سیاره | `planet` فقط عدد صحیح `1..50` می‌پذیرد (`400` در غیر این صورت، قبل از کوئری)؛ `Cache-Control` برای کاربر لاگین‌شده `private, no-store` (به دلیل فیلد شخصی `liked`) و برای ناشناس `public, s-maxage=5, stale-while-revalidate=15` همراه با `Vary: Cookie`؛ محدودیت `LIMIT 500` |
 | `POST /api/gt/trees` | کاشت یا ویرایش درخت کاربر | نیاز به لاگین (`401`) و Rate Limit؛ اعتبارسنجی دقیق آرایه ۳۰۲۵ سلولی (`55×55`) با مقادیر `null`، ایندکس پالت `0..52` یا `#rrggbb` و غیرخالی بودن ردیف پایین (تنه روی خط زمین)؛ حفظ `planet_id` جزیره موجود؛ به‌روزرسانی `campaign_state` در همان تراکنش (`persist: true`) و بازگرداندن `campaign` تازه |
-| `POST /api/gt/trees/:id/interact` | ثبت `view`، `like` یا `unlike` | اعتبارسنجی دقیق `id` و `action` قبل از اتصال به دیتابیس؛ شمارش بازدید صاحب درخت توسط خودش غیرفعال است؛ لایک/آنلایک Idempotent با قفل ردیف (`SELECT ... FOR UPDATE`) و بازمحاسبه `likes_count` از `COUNT(*)` جدول `tree_likes` |
+| `POST /api/gt/trees/:id/interact` | ثبت `view`، `like` یا `unlike` | هر سه اکشن نیاز به لاگین دارند (`401` برای ناشناس قبل از اتصال دیتابیس). `view` فقط یک بار در عمر برای هر `(tree_id, user_id)` حساب می‌شود (`INSERT IGNORE` در جدول `tree_views` با قید `UNIQUE` و افزایش `visits_count` فقط وقتی `affectedRows > 0` است؛ صاحب درخت هم همیشه `counted: false` می‌گیرد). ساخت جدول `tree_views` با `CREATE TABLE IF NOT EXISTS` خارج از تراکنش و کش‌شده روی اینستنس انجام می‌شود و در صورت نبود مجوز DDL، شمارنده بدون هیچ افزایش کورکورانه‌ای ثابت می‌ماند. لایک/آنلایک Idempotent با قفل ردیف (`SELECT ... FOR UPDATE`) و بازمحاسبه `likes_count` از `COUNT(*)` جدول `tree_likes` |
 
 **مدیریت اتصال دیتابیس (`api/gt/_lib/db.js`):**
 - اتصال از نوع Pool کش‌شده روی `globalThis` برای استفاده مجدد در اینستنس‌های گرم Serverless استفاده می‌کند.
@@ -201,7 +201,8 @@ flowchart TD
 - **`src/lib/seo.js`:** تابع `applySeo` متادیتاهای `title`، `description`، `robots`، `link[rel=canonical]`، `og:*` و `twitter:*` را در `<head>` به‌روز یا ایجاد می‌کند. `resetSeo` حالت پیش‌فرض سایت را برمی‌گرداند. ابعاد `og:image:width` و `height` فقط برای تصویر استاندارد `og-image.png` (۱۲۰۰×۶۳۰) نوشته می‌شوند تا برای کاورهای با ابعاد متفاوت مقدار اشتباه ثبت نشود. آدرس پایه سایت از ثابت `SITE_URL` در همین فایل خوانده می‌شود.
 - **پروژه‌های موقت (`placeholder: true`):** پروژه‌هایی که هنوز تصاویر واقعی ندارند و از `picsum.photos` استفاده می‌کنند در UI باقی می‌مانند ولی با متا `noindex, follow` در `ProjectDetail.jsx` از ایندکس شدن خارج می‌شوند و در `public/sitemap.xml` هم قرار نمی‌گیرند.
 - **ErrorBoundary و بازیابی چانک‌ها:** `ErrorBoundary` در `src/main.jsx` کل درخت برنامه را پوشش می‌دهد تا خطاهای رندر به صفحه سفید منجر نشوند. همچنین رویداد `vite:preloadError` با محافظ زمانی (حداکثر یک رفرش در ۱۰ ثانیه ذخیره‌شده در `sessionStorage`) در صورت منقضی شدن فایل‌های هش‌شده قدیمی پس از یک Deploy جدید، صفحه را به نسخه تازه می‌رساند.
-- **`vercel.json`:** شامل ریرایت SPA برای مسیرهای غیر `/api/` به `/index.html`، هدرهای امنیتی سراسری (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) و کش `immutable` برای است‌های `/assets/` است. هیچ CSP سراسری هاردکدشده و هیچ محدودیت `regions` ثابتی در فایل وجود ندارد (ریجن Serverless باید بر اساس ریجن خوشه TiDB انتخاب شود).
+- **`vercel.json`:** شامل ریجن ثابت توابع Serverless `"regions": ["fra1"]` (فرانکفورت `eu-central-1`، نزدیک خوشه TiDB فعلی و سازگار با محدودیت تک‌ریجن پلن Hobby)، ریرایت SPA برای مسیرهای غیر `/api/` به `/index.html`، هدرهای امنیتی سراسری (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) و کش `immutable` برای است‌های `/assets/` است. هیچ CSP سراسری هاردکدشده وجود ندارد.
+- **دوربین کمپین (`worldEngine.js`):** کلیک روی زمین جزیره (`focusIslandView`)، دکمه Explore (`focusIsland`) و دکمه خانه (`focusUserIsland`) همگی از یک تابع مشترک `focusIslandView(isl)` با سطح زوم `min(1.2, width / 420)` و مرکزیت `y - 60` استفاده می‌کنند تا بزرگ‌نمایی همه مسیرها یکسان باشد؛ فقط وقتی کاربر جزیره‌ای ندارد، دکمه خانه به نمای کلی (`homeZoom()`) برمی‌گردد.
 
 ---
 
@@ -291,6 +292,7 @@ npm run preview
 - `auth.test.mjs`: هش و تطبیق رمز عبور، امضا و اعتبارسنجی JWT، رد توکن‌های دستکاری‌شده/منقضی/بدون `sub`، امنیت `parseCookies` در برابر درصد-کدگذاری خراب و اعتبارسنجی ثبت‌نام.
 - `campaign.test.mjs`: منطق پیشرفت مراحل در ۰ و ۱۰۰۰ و ۱۰۰۰۰۰ درخت، انجام نشدن نوشتن در دیتابیس در حالت `persist: false` و عدم هم‌پوشانی جزیره‌های جدید حتی با تصادف اجباری (`Math.random = 0`) و میلی‌تر شدن نواحی مرکزی.
 - `contact.test.mjs`: تبدیل ارقام فارسی و عربی، حذف CRLF از نام، Honeypot و تله زمانی، و اجرای واقعی هندلر `api/contact.js` با اطمینان کامل از عدم ارسال ایمیل (در تست‌ها متغیرهای `GMAIL_*` همیشه حذف می‌شوند و هیچ اتصال SMTP برقرار نمی‌شود).
-- `handlers.test.mjs`: تست هندلرهای واقعی API با `req`/`res` ماک (بدون شبکه و بدون اتصال دیتابیس واقعی) برای کدهای وضعیت `405`, `503`, `400`, `401`, هدرهای `Cache-Control`, کوکی خروج و رد `planet` غیرمجاز.
+- `handlers.test.mjs`: تست هندلرهای واقعی API با `req`/`res` ماک (بدون شبکه و بدون اتصال دیتابیس واقعی) برای کدهای وضعیت `405`, `503`, `400`, `401` (از جمله `401` برای `view` بدون ورود)، هدرهای `Cache-Control`, کوکی خروج و رد `planet` غیرمجاز.
+- `views.test.mjs`: تست منطق و هندلر بازدید یکتا با Pool/Connection ساختگی در حافظه (بدون هیچ اتصال شبکه‌ای): ثبت دقیقاً یک بار برای هر کاربر حتی با کلیک پیاپی و درخواست‌های هم‌زمان، عدم شمارش صاحب درخت و ناشناس‌ها، `commit`/`rollback`/`release` صحیح تراکنش، کش ساخت جدول و عدم افزایش کورکورانه شمارنده در صورت نبود مجوز `CREATE TABLE`.
 
 > **اصل توسعه در استودیو رُک:** قبل از هر کامیت و پوش به برنچ `main`، اجرای دستور `npm run check` اجباری است و خروجی باید کاملاً بدون خطا و اخطار (0 errors, 0 warnings) باشد.

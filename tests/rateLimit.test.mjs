@@ -2,6 +2,8 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   checkRateLimit,
+  consumeKeyLimit,
+  refundKeyLimit,
   getClientIp,
   resetRateLimits,
 } from "../api/gt/_lib/rateLimit.js";
@@ -87,4 +89,19 @@ test("rate limit map stays bounded under flood from thousands of distinct IPs", 
     assert.equal(res.allowed, true);
   }
   assert.ok(globalThis._gtRateMap.size <= 5000, `map size ${globalThis._gtRateMap.size} should be <= 5000`);
+});
+
+test("consumeKeyLimit and refundKeyLimit support non-IP keys, cooldowns and refunds", () => {
+  const t0 = 50_000;
+  assert.equal(consumeKeyLimit("cd:1.2.3.4", 1, 60_000, t0).allowed, true);
+  const blocked = consumeKeyLimit("cd:1.2.3.4", 1, 60_000, t0 + 5000);
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.retryAfter, 55);
+
+  // پس از بازپس گرفتن سهمیه (مثلاً خطای SMTP) بلافاصله دوباره مجاز است
+  refundKeyLimit("cd:1.2.3.4");
+  assert.equal(consumeKeyLimit("cd:1.2.3.4", 1, 60_000, t0 + 5000).allowed, true);
+
+  // بازپس گرفتن روی کلید غیرموجود خطا نمی‌دهد
+  refundKeyLimit("nonexistent-key");
 });

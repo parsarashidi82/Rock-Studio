@@ -4,7 +4,7 @@
 
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
-- **نسخه فعلی:** `0.17.0`
+- **نسخه فعلی:** `0.17.1`
 
 ---
 
@@ -55,6 +55,8 @@ copy .env.example .env.local
 | `JWT_SECRET` | برای کمپین | کلید امضای توکن نشست JWT — **حداقل ۱۶ کاراکتر** اجباری است و شدیداً توصیه می‌شود **حداقل ۳۲ کاراکتر تصادفی قوی** باشد |
 | `GMAIL_USER` | برای فرم تماس | آدرس ایمیل Gmail که پیام‌ها از آن ارسال و به آن تحویل داده می‌شوند |
 | `GMAIL_APP_PASSWORD` | برای فرم تماس | رمز ۱۶ کاراکتری App Password جیمیل (فاصله‌های آن خودکار حذف می‌شوند) |
+| `VITE_TURNSTILE_SITE_KEY` | اختیاری (ضد اسپم پیشرفته) | کلید Site Key ویجت Cloudflare Turnstile؛ فقط در صورت تمایل به فعال‌سازی ویجت امنیتی روی فرم تماس |
+| `TURNSTILE_SECRET_KEY` | اختیاری (ضد اسپم پیشرفته) | کلید Secret متناظر Turnstile برای اعتبارسنجی توکن در سرور؛ **حتماً همراه با `VITE_TURNSTILE_SITE_KEY` و با هم** تنظیم شود |
 
 برای ساخت یک `JWT_SECRET` امن ۶۴ کاراکتری در PowerShell یا ترمینال:
 
@@ -69,6 +71,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ساختار جداول در فایل `database/schema.sql` قرار دارد. برای ساخت جداول روی یک دیتابیس خالی، محتوای این فایل را در **TiDB Cloud → SQL Editor** اجرا کنید (یا با کلاینت MySQL import کنید). تمام دستورات `CREATE TABLE IF NOT EXISTS` هستند و داده‌های موجود را پاک نمی‌کنند.
 
+جدول `tree_views` (برای ثبت بازدید یکتای هر کاربر لاگین‌شده به ازای هر درخت با قید `UNIQUE(tree_id, user_id)`) علاوه بر فایل اسکیما، در اولین درخواست `view` به صورت خودکار با `CREATE TABLE IF NOT EXISTS` ساخته می‌شود. اگر کاربر دیتابیس مجوز `CREATE` نداشته باشد، برنامه خطا نمی‌دهد و فقط شمارنده بازدید را افزایش نمی‌دهد؛ در این حالت کافی است دستور ساخت `tree_views` را یک بار در **TiDB SQL Editor** اجرا کنید تا سیستم بلافاصله (حداکثر پس از ۶۰ ثانیه) فعال شود.
+
+> **نکته ریجن سرورها:** در `vercel.json` مقدار `"regions": ["fra1"]` (فرانکفورت، `eu-central-1`) تنظیم شده است تا توابع Serverless نزدیک خوشه TiDB در فرانکفورت اجرا شوند و تأخیر اتصال دیتابیس به حداقل برسد (پلن Hobby Vercel فقط یک ریجن را پشتیبانی می‌کند).
+
 ---
 
 ## ۴. ساختار پروژه در یک نگاه
@@ -77,11 +83,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ├── api/                          # توابع Serverless ورسل (Node.js ESM)
 │   ├── contact.js                # ارسال ایمیل فرم تماس (Gmail SMTP، Rate Limit، Honeypot، ضد Header Injection)
 │   └── gt/                       # APIهای کمپین Growing Together
-│       ├── _lib/                 # منطق خالص و ماژول‌های مشترک (auth, db, campaign, pixelArt, rateLimit, validation)
+│       ├── _lib/                 # منطق خالص و ماژول‌های مشترک (auth, db, campaign, pixelArt, rateLimit, validation, views, contactGuard)
 │       ├── auth/                 # register, login, logout, me
 │       ├── campaign.js           # وضعیت مراحل و سیاره‌های بازشده کمپین (فقط خواندنی در GET)
 │       ├── trees.js              # دریافت درخت‌های سیاره (GET) و کاشت/ویرایش درخت (POST)
-│       └── trees/[id]/interact.js # ثبت بازدید، لایک و آنلایک اتمیک
+│       └── trees/[id]/interact.js # ثبت بازدید یکتای کاربران لاگین‌شده، لایک و آنلایک اتمیک
 ├── database/
 │   └── schema.sql                # اسکیمای جداول TiDB / MySQL
 ├── public/                       # فایل‌های استاتیک (favicon، sitemap.xml، robots.txt، og-image.png)
@@ -132,4 +138,5 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 - کوکی نشست `gt_session` با ویژگی‌های `HttpOnly` و `SameSite=Lax` (و `Secure` در پروداکشن) و اعتبار ۱۴ روزه؛ کلید JWT پیش از هرگونه ثبت کاربر در تراکنش دیتابیس بررسی می‌شود.
 - هدرهای امنیتی (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) در `vercel.json` تنظیم شده‌اند.
 - محدودیت نرخ درخواست (`Rate Limiting`) روی فرم تماس، ورود، ثبت‌نام، کاشت درخت و لایک/بازدید (در حافظه هر اینستنس گرم Serverless؛ برای سقف سراسری در مقیاس بزرگ می‌توان Upstash Redis اضافه کرد).
-- ضداسپم فرم تماس شامل فیلد مخفی `website`، تله زمانی `elapsedMs`، نرمال‌سازی ارقام فارسی/عربی، حذف CRLF از نام فرستنده (جلوگیری از Header Injection) و Escape کردن خروجی HTML ایمیل.
+- ضداسپم فرم تماس چندلایه است و همه لایه‌ها **قبل از SMTP** اجرا می‌شوند: فیلد مخفی `website`، تله زمانی `elapsedMs` (کمتر از ۲ ثانیه)، سقف ۲۰ تلاش نامعتبر در ۱۰ دقیقه برای هر IP، مکث ۶۰ ثانیه‌ای و سقف ۳ پیام در ۱۰ دقیقه برای هر IP، سقف ۲ پیام در ساعت و ۵ پیام در روز برای هر شماره تماس (حتی با تعویض IP)، رد بی‌صدا پیام دقیقاً تکراری در ۶ ساعت، و ترمز اضطراری ۴۰ ایمیل در ساعت در هر اینستنس گرم. سهمیه‌های ارسال فقط روی پیام معتبر مصرف می‌شوند و در صورت خطای SMTP خودکار بازپس گرفته می‌شوند. امکان فعال‌سازی Cloudflare Turnstile با تنظیم دو کلید `VITE_TURNSTILE_SITE_KEY` و `TURNSTILE_SECRET_KEY` هم به صورت کامل پیاده‌سازی شده است.
+- بازدید درخت (`view`) فقط برای کاربران **لاگین‌شده** (به‌جز خود صاحب درخت) و **حداکثر یک بار در کل عمر برای هر کاربر به ازای هر درخت** ثبت می‌شود (تضمین‌شده با جدول `tree_views` و قید `UNIQUE(tree_id, user_id)`).

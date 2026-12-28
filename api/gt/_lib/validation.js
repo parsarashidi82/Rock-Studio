@@ -78,8 +78,8 @@ export function validateContactPayload(body) {
     return { ok: true, honeypot: true };
   }
 
-  // ۲) تله زمانی: ارسال کمتر از ۱.۲ ثانیه پس از باز شدن فرم تقریباً همیشه ربات است
-  if (typeof body.elapsedMs === "number" && Number.isFinite(body.elapsedMs) && body.elapsedMs >= 0 && body.elapsedMs < 1200) {
+  // ۲) تله زمانی: ارسال کمتر از ۲ ثانیه پس از باز شدن فرم تقریباً همیشه ربات است
+  if (typeof body.elapsedMs === "number" && Number.isFinite(body.elapsedMs) && body.elapsedMs >= 0 && body.elapsedMs < 2000) {
     return { ok: true, honeypot: true };
   }
 

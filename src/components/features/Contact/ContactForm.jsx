@@ -7,8 +7,10 @@ import { SOCIAL_LINKS } from "@/lib/constants";
  * @param {Object} props
  * @param {React.RefObject} props.formRef - ارجاع DOM به فرم
  * @param {React.RefObject} props.stRef - ارجاع DOM به متن وضعیت ارسال (پیام خطا یا موفقیت)
+ * @param {React.RefObject} [props.turnstileRef] - ارجاع DOM به محل رندر ویجت اختیاری Cloudflare Turnstile
+ * @param {string} [props.turnstileSiteKey] - کلید عمومی Turnstile (خالی = غیرفعال و بدون هیچ اسکریپت خارجی)
  */
-export default function ContactForm({ formRef, stRef }) {
+export default function ContactForm({ formRef, stRef, turnstileRef, turnstileSiteKey = "" }) {
   return (
     <div>
       <div className="r" data-r="0,.12">
@@ -76,6 +78,11 @@ export default function ContactForm({ formRef, stRef }) {
             />
           </label>
         </div>
+        {turnstileSiteKey ? (
+          <div className="r" data-r=".28,.4" style={{ marginBottom: 12 }}>
+            <div ref={turnstileRef} />
+          </div>
+        ) : null}
         <div className="r row" data-r=".32,.44">
           <button className="send" type="submit">
             Send message

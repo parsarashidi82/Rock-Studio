@@ -1,10 +1,13 @@
 import { getPool, isDbConfigured } from "../../_lib/db.js";
 import { getAuthUser } from "../../_lib/auth.js";
 import { checkRateLimit } from "../../_lib/rateLimit.js";
+import { ensureTreeViewsTable, recordTreeView } from "../../_lib/views.js";
 
 /**
  * POST /api/gt/trees/:id/interact
  * ثبت بازدید (view)، لایک (like) یا برداشتن لایک (unlike) درخت.
+ * - بازدید فقط برای کاربران لاگین‌شده ثبت می‌شود و هر کاربر برای هر درخت حداکثر یک بار
+ *   شمارنده را زیاد می‌کند (جدول tree_views با قید UNIQUE(tree_id, user_id)).
  * - بازدید درخت توسط خود صاحب درخت ثبت نمی‌شود؛ درخت ناموجود ۴۰۴ برمی‌گرداند.
  * - لایک/آنلایک در تراکنش با قفل ردیف انجام می‌شود و شمارنده likes_count از روی
  *   COUNT واقعی جدول tree_likes بازمحاسبه می‌شود تا هرگز از واقعیت فاصله نگیرد.
@@ -40,37 +43,56 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "Invalid action. Use view, like or unlike." });
   }
 
-  if ((action === "like" || action === "unlike") && !user) {
-    return res.status(401).json({ error: "Sign in to like trees." });
+  // هر سه اکشن (بازدید، لایک، آنلایک) نیاز به نشست معتبر دارند
+  if (!user) {
+    return res.status(401).json({
+      error:
+        action === "view"
+          ? "Please sign in to record views."
+          : "Sign in to like trees.",
+    });
   }
 
   const pool = getPool();
 
   if (action === "view") {
+    let conn = null;
     try {
-      // بازدید صاحب درخت از خودش در شمارنده حساب نمی‌شود
-      if (user) {
-        await pool.query(
-          "UPDATE trees SET visits_count = visits_count + 1 WHERE id = ? AND owner_id <> ?",
-          [treeId, user.id]
-        );
-      } else {
-        await pool.query(
-          "UPDATE trees SET visits_count = visits_count + 1 WHERE id = ?",
+      // ساخت جدول (اگر لازم باشد) قبل از باز کردن تراکنش انجام می‌شود چون DDL باعث Implicit Commit است
+      const tableReady = await ensureTreeViewsTable(pool);
+      if (!tableReady) {
+        // بدون جدول بازدید یکتا، شمارنده را افزایش نمی‌دهیم تا کلیک‌های پیاپی دوباره هزار بار ثبت نشوند
+        const [[row]] = await pool.query(
+          "SELECT visits_count FROM trees WHERE id = ?",
           [treeId]
         );
+        if (!row) {
+          return res.status(404).json({ error: "Tree not found." });
+        }
+        return res.status(200).json({
+          views: Number(row.visits_count || 0),
+          counted: false,
+        });
       }
-      const [[row]] = await pool.query(
-        "SELECT visits_count FROM trees WHERE id = ?",
-        [treeId]
-      );
-      if (!row) {
+
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+      const result = await recordTreeView(conn, treeId, user.id);
+      if (!result.found) {
+        await conn.rollback();
         return res.status(404).json({ error: "Tree not found." });
       }
-      return res.status(200).json({ views: Number(row.visits_count || 0) });
+      await conn.commit();
+      return res.status(200).json({
+        views: result.views,
+        counted: result.counted,
+      });
     } catch (err) {
+      if (conn) await conn.rollback().catch(() => {});
       console.error("View error:", err);
       return res.status(500).json({ error: "Failed to record view." });
+    } finally {
+      if (conn) conn.release();
     }
   }
 

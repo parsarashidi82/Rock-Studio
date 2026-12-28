@@ -59,6 +59,17 @@ CREATE TABLE IF NOT EXISTS tree_likes (
   CONSTRAINT fk_likes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- بازدیدهای یکتا: هر کاربر لاگین‌شده برای هر درخت حداکثر یک بار شمارنده visits_count را زیاد می‌کند
+CREATE TABLE IF NOT EXISTS tree_views (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  tree_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_tree_views (tree_id, user_id),
+  CONSTRAINT fk_views_tree FOREIGN KEY (tree_id) REFERENCES trees(id) ON DELETE CASCADE,
+  CONSTRAINT fk_views_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS campaign_stages (
   stage_number TINYINT UNSIGNED PRIMARY KEY,
   name VARCHAR(64) NOT NULL,

@@ -105,6 +105,17 @@ export function createWorldEngine(canvas, callbacks = {}) {
     return Math.min(1.1, Math.max(0.4, width / 1672));
   }
 
+  // سطح زوم استاندارد فوکوس روی جزیره (دقیقاً مطابق دکمه خانه ⌂ برای جزیره خود کاربر)
+  function islandFocusZoom() {
+    return Math.min(1.2, width / 420);
+  }
+
+  function focusIslandView(isl) {
+    if (!isl) return false;
+    zoomTo(isl.x, isl.y - 60, islandFocusZoom());
+    return true;
+  }
+
   function fit() {
     dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     const cssW = canvas.clientWidth || window.innerWidth || 1;
@@ -375,7 +386,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
       (s) => Math.abs(wx - s.x) < 165 && wy > s.y - 60 && wy < s.y + 90
     );
     if (isl) {
-      zoomTo(isl.x, isl.y, Math.min(2, width / 360));
+      focusIslandView(isl);
     }
   };
   const onWheel = (e) => {
@@ -411,15 +422,13 @@ export function createWorldEngine(canvas, callbacks = {}) {
     focusUserIsland() {
       const isl = islands.find((o) => currentUser && o.ownerId === currentUser.id);
       if (isl) {
-        zoomTo(isl.x, isl.y - 60, Math.min(1.2, width / 420));
-        return true;
+        return focusIslandView(isl);
       }
       zoomTo(0, 0, homeZoom());
       return false;
     },
     focusIsland(isl) {
-      if (!isl) return;
-      zoomTo(isl.x, isl.y - 60, Math.min(1, width / 450, height / 720));
+      focusIslandView(isl);
     },
     destroy() {
       destroyed = true;
