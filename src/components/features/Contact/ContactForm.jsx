@@ -81,6 +81,9 @@ export default function ContactForm({ formRef, stRef, turnstileRef, turnstileSit
         {turnstileSiteKey ? (
           <div className="r" data-r=".28,.4" style={{ marginBottom: 12 }}>
             <div ref={turnstileRef} />
+            <button type="button" className="ts-retry" data-ts-retry hidden>
+              Retry security check
+            </button>
           </div>
         ) : null}
         <div className="r row" data-r=".32,.44">
