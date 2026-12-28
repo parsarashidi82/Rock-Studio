@@ -5,11 +5,8 @@ import ContactKeyboard from "./ContactKeyboard";
 import ContactForm from "./ContactForm";
 import { toEnglishDigits, sanitizePhoneInput } from "@/lib/digits";
 import { fetchJson } from "@/lib/fetchJson";
-import { createContactTurnstileController } from "@/lib/contactTurnstile";
 
 const MAX_LENGTHS = { name: 80, phone: 24, message: 3000 };
-// اگر در Vercel متغیر VITE_TURNSTILE_SITE_KEY تنظیم نشده باشد، ویجت کاملاً غیرفعال است و هیچ اسکریپتی لود نمی‌شود
-const TURNSTILE_SITE_KEY = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || "").trim();
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const win = (p, a, b) => clamp((p - a) / (b - a));
@@ -53,7 +50,6 @@ export default function Contact() {
   const ripRef = useRef(null);
   const formRef = useRef(null);
   const stRef = useRef(null);
-  const turnstileRef = useRef(null);
 
   const elsRef = useRef({});
   const timersRef = useRef({});
@@ -83,92 +79,13 @@ export default function Contact() {
 
     let isSendingForm = false;
     let formCooldownTimer = null;
-    let pendingSubmitFlag = false;
-    let tsController = null;
-
-    const tsRetryBtn = form.querySelector("[data-ts-retry]");
-
-    // فقط پیام‌های مربوط به وضعیت امنیتی پاک شوند؛ خطای فیلدها یا پیام موفقیت ارسال دست نخورند
-    const clearTsStatus = () => {
-      if (st.dataset.tsError === "1") {
-        delete st.dataset.tsError;
-        st.className = "";
-        st.textContent = "";
-      }
-    };
-
-    const setTsStatus = (text, isError = false) => {
-      // پیام وضعیت پس‌زمینه امنیتی (مثل «در حال تلاش مجدد…») نباید خطای اعتبارسنجی فیلدها را بپوشاند
-      if (!isError && st.className === "err" && st.dataset.tsError !== "1") return;
-      st.dataset.tsError = "1";
-      st.className = isError ? "err" : "";
-      st.textContent = text;
-    };
 
     const syncSendButton = () => {
       const b = form.querySelector(".send");
       if (!b || formCooldownTimer) return;
-      if (isSendingForm) {
-        b.disabled = true;
-        b.textContent = "Sending…";
-      } else if (pendingSubmitFlag) {
-        b.disabled = true;
-        b.textContent = "Verifying…";
-      } else {
-        b.disabled = false;
-        b.textContent = "Send message";
-      }
+      b.disabled = isSendingForm;
+      b.textContent = isSendingForm ? "Sending…" : "Send message";
     };
-
-    const loadTurnstileScript = ({ onLoad, onError }) => {
-      let script = document.querySelector('script[data-contact-turnstile="1"]');
-      if (script && script.dataset.failed === "1") {
-        script.remove();
-        script = null;
-      }
-      if (!script) {
-        script = document.createElement("script");
-        script.src =
-          "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-        script.async = true;
-        script.defer = true;
-        script.dataset.contactTurnstile = "1";
-        document.head.appendChild(script);
-      }
-      const handleLoad = () => onLoad();
-      const handleError = () => {
-        script.dataset.failed = "1";
-        onError();
-      };
-      script.addEventListener("load", handleLoad);
-      script.addEventListener("error", handleError);
-      return () => {
-        script.removeEventListener("load", handleLoad);
-        script.removeEventListener("error", handleError);
-      };
-    };
-
-    if (TURNSTILE_SITE_KEY) {
-      tsController = createContactTurnstileController({
-        siteKey: TURNSTILE_SITE_KEY,
-        win: window,
-        getContainer: () => turnstileRef.current,
-        loadScript: loadTurnstileScript,
-        getIsBusy: () => isSendingForm || Boolean(formCooldownTimer),
-        onSubmitReady: () => {
-          void submitContactForm();
-        },
-        onStatus: (text, isError) => setTsStatus(text, isError),
-        onClearStatus: clearTsStatus,
-        onRetryVisibility: (visible) => {
-          if (tsRetryBtn) tsRetryBtn.hidden = !visible;
-        },
-        onPendingChange: (pending) => {
-          pendingSubmitFlag = pending;
-          syncSendButton();
-        },
-      });
-    }
 
     formStartedAtRef.current = Date.now();
 
@@ -345,7 +262,7 @@ export default function Contact() {
     };
 
     const submitContactForm = async () => {
-      if (isSendingForm || formCooldownTimer || pendingSubmitFlag) return;
+      if (isSendingForm || formCooldownTimer) return;
       const name = F.name?.value.trim() || "";
       const phone = sanitizePhoneInput(F.phone?.value.trim() || "").trim();
       if (F.phone) F.phone.value = phone;
@@ -365,28 +282,16 @@ export default function Contact() {
       }
 
       if (validationError) {
-        delete st.dataset.tsError;
         st.className = "err";
         st.textContent = validationError;
         return;
       }
 
-      let tokenToSend = "";
-      if (TURNSTILE_SITE_KEY) {
-        tokenToSend = tsController?.getToken() || "";
-        if (!tokenToSend) {
-          tsController?.queueSubmitUntilToken();
-          return;
-        }
-      }
-
       isSendingForm = true;
       syncSendButton();
       st.className = "";
-      delete st.dataset.tsError;
       st.textContent = "";
 
-      let shouldRefreshTokenAfterError = false;
       try {
         const elapsedMs = formStartedAtRef.current
           ? Math.max(0, Date.now() - formStartedAtRef.current)
@@ -403,7 +308,6 @@ export default function Contact() {
             message,
             website,
             elapsedMs,
-            ...(tokenToSend ? { turnstileToken: tokenToSend } : {}),
           }),
         });
 
@@ -416,30 +320,21 @@ export default function Contact() {
         });
         formStartedAtRef.current = Date.now();
         st.className = "";
-        delete st.dataset.tsError;
         st.textContent = "Sent. We’ll get back to you soon.";
         // مکث ۶۰ ثانیه‌ای بعد از ارسال موفق برای جلوگیری از کلیک‌های پیاپی یا ارسال چندباره
         startFormCooldown(60);
       } catch (err) {
         st.className = "err";
-        delete st.dataset.tsError;
         st.textContent =
           err?.message && err.message.length < 140
             ? err.message
             : "Could not send message. Please try again.";
         if (err?.status === 429) {
           startFormCooldown(30);
-        } else if (err?.status === 403 || err?.status === 503) {
-          shouldRefreshTokenAfterError = true;
         }
       } finally {
         isSendingForm = false;
-        tsController?.resetAfterUse();
         syncSendButton();
-        // در صورت رد شدن توکن توسط سرور یا خطای موقت siteverify، یک توکن تازه در پس‌زمینه بساز
-        if (shouldRefreshTokenAfterError) {
-          tsController?.refreshToken();
-        }
       }
     };
 
@@ -449,29 +344,10 @@ export default function Contact() {
     };
     form.addEventListener("submit", handleFormSubmit);
 
-    const handleFormEngage = () => {
-      tsController?.engage();
-    };
-    form.addEventListener("focusin", handleFormEngage);
-    form.addEventListener("pointerdown", handleFormEngage);
-    form.addEventListener("input", handleFormEngage);
-
-    const handleTsRetryClick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      tsController?.retryManually();
-    };
-    tsRetryBtn?.addEventListener("click", handleTsRetryClick);
-
-    // لود اسکریپت Turnstile زود انجام می‌شود (توصیه رسمی کلودفلر)، اما چالش با execution: "execute"
-    // فقط بعد از تعامل واقعی کاربر با فرم اجرا می‌شود.
-    tsController?.init();
-
     const clearError = () => {
       if (st.className === "err") {
         st.className = "";
         st.textContent = "";
-        delete st.dataset.tsError;
       }
     };
     order.forEach((n) => F[n]?.addEventListener("input", clearError));
@@ -560,12 +436,6 @@ export default function Contact() {
       Object.values(timersRef.current).forEach((id) => clearTimeout(id));
       timersRef.current = {};
       if (formCooldownTimer) clearInterval(formCooldownTimer);
-      form.removeEventListener("focusin", handleFormEngage);
-      form.removeEventListener("pointerdown", handleFormEngage);
-      form.removeEventListener("input", handleFormEngage);
-      tsRetryBtn?.removeEventListener("click", handleTsRetryClick);
-      tsController?.destroy();
-      tsController = null;
       order.forEach((n) => {
         F[n]?.removeEventListener("focus", focusHandlers[n]);
         F[n]?.removeEventListener("input", clearError);
@@ -722,24 +592,6 @@ export default function Contact() {
         }
         #contact .send:disabled {
           opacity: .5;
-        }
-        #contact .ts-retry {
-          margin-top: 10px;
-          font-size: 12px;
-          color: #67E8F9;
-          background: transparent;
-          border: 1px solid rgba(103, 232, 249, 0.35);
-          border-radius: 999px;
-          padding: 6px 16px;
-          cursor: pointer;
-          transition: all .25s;
-        }
-        #contact .ts-retry:hover {
-          background: rgba(103, 232, 249, 0.12);
-          border-color: #67E8F9;
-        }
-        #contact .ts-retry[hidden] {
-          display: none;
         }
         #contact #st {
           margin: 0;
@@ -918,12 +770,7 @@ export default function Contact() {
         <div className="stage">
           <div className="glow" ref={glowRef} />
           <div className="wrap">
-            <ContactForm
-              formRef={formRef}
-              stRef={stRef}
-              turnstileRef={turnstileRef}
-              turnstileSiteKey={TURNSTILE_SITE_KEY}
-            />
+            <ContactForm formRef={formRef} stRef={stRef} />
             <ContactKeyboard
               kbwRef={kbwRef}
               kbRef={kbRef}

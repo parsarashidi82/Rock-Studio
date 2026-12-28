@@ -11,16 +11,14 @@ import {
 const origEnv = {
   GMAIL_USER: process.env.GMAIL_USER,
   GMAIL_APP_PASSWORD: process.env.GMAIL_APP_PASSWORD,
-  TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
   NODE_ENV: process.env.NODE_ENV,
 };
 
 beforeEach(() => {
   resetRateLimits();
-  // تضمین اینکه هیچ تستی نمی‌تواند ایمیل واقعی یا درخواست شبکه‌ای Turnstile بفرستد
+  // تضمین اینکه هیچ تستی نمی‌تواند ایمیل واقعی بفرستد
   delete process.env.GMAIL_USER;
   delete process.env.GMAIL_APP_PASSWORD;
-  delete process.env.TURNSTILE_SECRET_KEY;
 });
 
 after(() => {
@@ -168,30 +166,31 @@ test("contact handler rejects invalid human payloads with 400, enforces flood li
   assert.ok(!/GMAIL_USER|GMAIL_APP_PASSWORD|nodemailer|SMTP/i.test(other.res.body.error));
 });
 
-test("contact handler rejects missing Turnstile token with 400 when TURNSTILE_SECRET_KEY is set (no network/SMTP)", async () => {
-  process.env.TURNSTILE_SECRET_KEY = "dummy-turnstile-secret";
+test("valid human payload passes without any captcha token even if legacy TURNSTILE_SECRET_KEY is set (no network/SMTP)", async () => {
+  process.env.TURNSTILE_SECRET_KEY = "legacy-ignored-secret";
   const originalFetch = globalThis.fetch;
   let fetchCalled = false;
   globalThis.fetch = async () => {
     fetchCalled = true;
-    throw new Error("network must not be called when token is missing");
+    throw new Error("contact handler must never call external network");
   };
   try {
     const { req, res } = mockReqRes({
       body: {
-        name: "Bot",
+        name: "Iran User",
         phone: "09123456789",
-        message: "automated spam script payload",
+        message: "Testing contact form without captcha",
         elapsedMs: 5000,
       },
       ip: "203.0.113.211",
     });
     await contactHandler(req, res);
-    assert.equal(res.statusCode, 400);
-    assert.match(res.body.error, /security verification/i);
+    // بدون SMTP تنظیم‌شده فقط به مرحله ارسال می‌رسد و ۵۰۰ ایمن برمی‌گرداند (نه ۴۰۰ امنیتی)
+    assert.equal(res.statusCode, 500);
     assert.equal(fetchCalled, false);
   } finally {
     globalThis.fetch = originalFetch;
+    delete process.env.TURNSTILE_SECRET_KEY;
   }
 });
 

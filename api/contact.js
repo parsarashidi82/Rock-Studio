@@ -47,45 +47,10 @@ const escapeHtml = (str) =>
     .replace(/'/g, "&#039;");
 
 /**
- * بررسی توکن Cloudflare Turnstile (اختیاری):
- * فقط وقتی فعال می‌شود که متغیر محیطی TURNSTILE_SECRET_KEY در Vercel تنظیم شده باشد.
- * تا زمانی که این کلید وجود ندارد هیچ تغییری در رفتار فرم ایجاد نمی‌شود.
- */
-async function verifyTurnstileToken(token, secret, remoteIp) {
-  if (!token) {
-    return { ok: false, status: 400, error: "Security verification is required. Please refresh and try again." };
-  }
-  try {
-    const params = new URLSearchParams({ secret, response: token });
-    if (remoteIp && remoteIp !== "unknown") params.set("remoteip", remoteIp);
-    const res = await fetch(
-      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-        signal: AbortSignal.timeout(5000),
-      }
-    );
-    if (!res.ok) {
-      return { ok: false, status: 503, error: "Security verification is temporarily unavailable. Please try again." };
-    }
-    const data = await res.json();
-    if (!data?.success) {
-      return { ok: false, status: 403, error: "Security verification failed. Please try again." };
-    }
-    return { ok: true };
-  } catch {
-    return { ok: false, status: 503, error: "Security verification is temporarily unavailable. Please try again." };
-  }
-}
-
-/**
  * تابع Serverless در Vercel برای ارسال ایمیل فرم تماس از طریق Gmail SMTP.
  * متغیرهای محیطی مورد نیاز در پنل Vercel:
  * - GMAIL_USER
  * - GMAIL_APP_PASSWORD
- * (اختیاری برای محافظت بیشتر: TURNSTILE_SECRET_KEY)
  *
  * حفاظت‌های چندلایه ضد اسپم (همه قبل از هر اتصال SMTP):
  * - فیلد مخفی Honeypot (website) با ۲۰۰ موفقیت کاذب پاسخ داده و ایمیلی ارسال نمی‌شود
@@ -136,18 +101,6 @@ export default async function handler(req, res) {
 
   if (!validation.ok) {
     return res.status(validation.status || 400).json({ error: validation.error });
-  }
-
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
-  if (turnstileSecret) {
-    const check = await verifyTurnstileToken(
-      typeof body.turnstileToken === "string" ? body.turnstileToken : "",
-      turnstileSecret,
-      clientIp
-    );
-    if (!check.ok) {
-      return res.status(check.status).json({ error: check.error });
-    }
   }
 
   const { name, phone, message } = validation.value;
