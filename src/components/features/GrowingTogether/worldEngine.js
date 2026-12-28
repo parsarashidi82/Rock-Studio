@@ -1,0 +1,365 @@
+import { PAL, MINE_IMG_SRC, CLOUD_SPRITES } from "./assets";
+
+function rnd(s) {
+  s = ((Math.imul(s + 1, 2654435761) >>> 0) % 2147483646) + 1;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+export function drawPixelSprite(ctx, art, x, y, pixelSize) {
+  const n = Math.sqrt(art.length);
+  for (let i = 0; i < art.length; i++) {
+    const v = art[i];
+    if (v !== null) {
+      ctx.fillStyle = PAL[v] || v;
+      ctx.fillRect(x + (i % n) * pixelSize, y + ((i / n) | 0) * pixelSize, pixelSize + 0.6, pixelSize + 0.6);
+    }
+  }
+}
+
+const SKY_LAYOUT = [
+  [0, -600, -320],
+  [1, 610, -320],
+  [2, -700, 200],
+  [2, 480, 330],
+  [2, -160, 370],
+];
+
+const CW = 420;
+const CH = 460;
+
+/**
+ * موتور مستقل رندر Canvas دنیای ROK – Growing Together.
+ * تمام انیمیشن‌ها و تعاملات دوربین خارج از چرخه رندر React اجرا می‌شوند.
+ */
+export function createWorldEngine(canvas, callbacks = {}) {
+  const ctx = canvas.getContext("2d");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const mineImg = new Image();
+  mineImg.src = MINE_IMG_SRC;
+
+  const clouds = CLOUD_SPRITES.map(([src, x, y, w, h, f]) => {
+    const img = new Image();
+    img.src = src;
+    return { img, x, y, w, h, f };
+  })
+    .filter((o) => !o.f)
+    .slice(0, 3);
+
+  let width = 1;
+  let height = 1;
+  const cam = { x: 0, y: 0, z: 0.6 };
+  let goal = { ...cam };
+  let islands = [];
+  let currentUser = null;
+  let stageOneComplete = false;
+  let rafId = null;
+  let down = null;
+
+  // کش اسپرایت درخت‌ها روی OffscreenCanvas برای عملکرد بالا
+  const spriteCache = new Map();
+
+  function getTreeCanvas(tree) {
+    const key = `${tree.id}:${tree.art.length}:${tree.updatedAt || tree.plantedAt || ""}`;
+    if (spriteCache.has(key)) return spriteCache.get(key);
+    const n = Math.sqrt(tree.art.length);
+    const off = document.createElement("canvas");
+    off.width = n;
+    off.height = n;
+    const octx = off.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    drawPixelSprite(octx, tree.art, 0, 0, 1);
+    if (spriteCache.size > 400) {
+      const firstKey = spriteCache.keys().next().value;
+      spriteCache.delete(firstKey);
+    }
+    spriteCache.set(key, off);
+    return off;
+  }
+
+  function homeZoom() {
+    return Math.min(1.1, Math.max(0.4, width / 1672));
+  }
+
+  function fit() {
+    width = canvas.width = canvas.clientWidth || 1;
+    height = canvas.height = canvas.clientHeight || 1;
+  }
+
+  function scr(x, y) {
+    return [(x - cam.x) * cam.z + width / 2, (y - cam.y) * cam.z + height / 2];
+  }
+
+  function wld(x, y) {
+    return [(x - width / 2) / cam.z + cam.x, (y - height / 2) / cam.z + cam.y];
+  }
+
+  function treeSize(tree) {
+    const n = Math.sqrt(tree.art.length);
+    return n > 32 ? [n * 6, n * 6] : [192, 192];
+  }
+
+  function hitTest(mx, my) {
+    for (let i = islands.length - 1; i >= 0; i--) {
+      const isl = islands[i];
+      const tr = isl.tree;
+      if (!tr || !tr.art) continue;
+      const [sx, sy] = scr(isl.x + (tr.dx || 0), isl.y + (tr.dy || 0));
+      const [tw, th] = treeSize(tr);
+      const w = tw * cam.z;
+      const h = th * cam.z;
+      if (Math.abs(mx - sx) < w / 2 && my < sy && my > sy - h) {
+        return { island: isl, tree: tr };
+      }
+    }
+    return null;
+  }
+
+  function zoomTo(x, y, z) {
+    goal = { x, y, z };
+  }
+
+  function zoomBy(factor) {
+    goal.z = Math.min(4, Math.max(0.15, goal.z * factor));
+  }
+
+  function drawProceduralClouds() {
+    const [x0, y0] = wld(0, 0);
+    const [x1, y1] = wld(width, height);
+    for (let j = Math.floor(y0 / CH) - 1; j <= Math.ceil(y1 / CH); j++) {
+      for (let i = Math.floor(x0 / CW) - 1; i <= Math.ceil(x1 / CW); i++) {
+        const x = i * CW;
+        const y = j * CH;
+        if (Math.abs(x) <= 900 && Math.abs(y) <= 560) continue;
+        const r = rnd((((i * 73856093) ^ (j * 19349663)) >>> 0) % 2147483000 + 1);
+        r();
+        r();
+        if (r() < 0.3 && clouds.length) {
+          const o = clouds[(r() * clouds.length) | 0];
+          const [a, b] = scr(x + (r() - 0.5) * 260, y + (r() - 0.5) * 300);
+          if (o.img.complete) {
+            ctx.drawImage(o.img, a, b, o.w * cam.z, o.h * cam.z);
+          }
+        }
+      }
+    }
+  }
+
+  function drawFrame(now) {
+    const t = still ? 0 : now / 1000;
+    for (const k in cam) cam[k] += (goal[k] - cam[k]) * 0.14;
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.imageSmoothingEnabled = false;
+
+    // ستاره‌های چشمک‌زن کیهانی
+    const S0 = 400;
+    const [x0, y0] = wld(0, 0);
+    const [x1, y1] = wld(width, height);
+    const u = Math.max(2, 4 * cam.z);
+    for (let j = Math.floor(y0 / S0); j <= y1 / S0; j++) {
+      for (let i = Math.floor(x0 / S0); i <= x1 / S0; i++) {
+        const r = rnd((((i * 92837111) ^ (j * 689287499)) >>> 0) % 2147483000);
+        for (let n = 0; n < 6; n++) {
+          const [a, b] = scr((i + r()) * S0, (j + r()) * S0);
+          ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t + r() * 6);
+          ctx.fillStyle = stageOneComplete ? "#7dd3fc" : "#8f86d0";
+          if (n) ctx.fillRect(a, b, u, u);
+          else {
+            ctx.fillRect(a - u * 2, b, u * 5, u);
+            ctx.fillRect(a, b - u * 2, u, u * 5);
+          }
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    drawProceduralClouds();
+
+    SKY_LAYOUT.forEach(([k, X, Y]) => {
+      const o = clouds[k];
+      if (!o || !o.img.complete) return;
+      const [x, y] = scr(X, Y);
+      ctx.drawImage(o.img, x, y, o.w * cam.z, o.h * cam.z);
+    });
+
+    // جزیره‌های شناور و نام صاحبان آن‌ها
+    if (mineImg.complete) {
+      for (const isl of islands) {
+        const [x, y] = scr(isl.x - 165, isl.y);
+        if (x > width || y > height || x + 330 * cam.z < 0 || y + 190 * cam.z < -200) {
+          continue;
+        }
+        ctx.drawImage(mineImg, x, y, 330 * cam.z, 172 * cam.z);
+        if (cam.z > 0.45) {
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "center";
+          ctx.font = `${Math.max(13, 22 * Math.min(1.2, cam.z))}px DotGothic16, monospace`;
+          ctx.fillText(isl.name, x + 165 * cam.z, y + 185 * cam.z);
+        }
+      }
+    }
+
+    // درخت‌های پیکسلی با کش OffscreenCanvas
+    let myIsland = null;
+    for (const isl of islands) {
+      const tr = isl.tree;
+      if (!tr || !tr.art) continue;
+      if (currentUser && tr.ownerId === currentUser.id) myIsland = isl;
+      const [sx, sy] = scr(isl.x + (tr.dx || 0), isl.y + (tr.dy || 0));
+      const [tw] = treeSize(tr);
+      const w = tw * cam.z;
+      if (sx + w / 2 < 0 || sx - w / 2 > width || sy < -w || sy - w > height) {
+        continue;
+      }
+      const off = getTreeCanvas(tr);
+      ctx.drawImage(off, sx - w / 2, sy - w, w, w);
+    }
+
+    // نشانگر Your Tree بالای درخت خود کاربر
+    if (myIsland && myIsland.tree) {
+      const m = myIsland.tree;
+      const [x, y] = scr(myIsland.x + (m.dx || 0), myIsland.y + (m.dy || 0));
+      const n = Math.sqrt(m.art.length);
+      const top = m.art.findIndex((v) => v !== null);
+      const q = treeSize(m)[1] / n;
+      const k = Math.max(0.65, Math.min(1.1, cam.z));
+      ctx.save();
+      ctx.translate(x, y - (n - ((top / n) | 0)) * q * cam.z);
+      ctx.scale(k, k);
+      ctx.fillStyle = "#141238e6";
+      ctx.strokeStyle = "#3a356c";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(10, -108, 174, 60, 16);
+      ctx.fill();
+      ctx.stroke();
+      [
+        [
+          "#8cc084",
+          [
+            [0, 0, 3, 1],
+            [0, 1, 4, 2],
+            [1, 3, 3, 1],
+            [5, 1, 3, 1],
+            [4, 2, 4, 2],
+            [4, 4, 2, 1],
+          ],
+        ],
+        [
+          "#4f8a6a",
+          [
+            [3, 4, 1, 3],
+            [2, 3, 1, 1],
+          ],
+        ],
+      ].forEach(([col, rects]) => {
+        ctx.fillStyle = col;
+        rects.forEach(([a, b, rw, rh]) => ctx.fillRect(30 + a * 3.5, -91 + b * 3.5, rw * 3.5, rh * 3.5));
+      });
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "left";
+      ctx.font = "20px DotGothic16, monospace";
+      ctx.fillText("Your Tree", 68, -71);
+      ctx.strokeStyle = "#e6e3ff";
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(75, -36);
+      ctx.quadraticCurveTo(74, -10, 46, -4);
+      ctx.moveTo(48, -16);
+      ctx.lineTo(46, -4);
+      ctx.lineTo(58, -1);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    rafId = requestAnimationFrame(drawFrame);
+  }
+
+  const onResize = () => fit();
+  const onPointerDown = (e) => {
+    down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const my = e.clientY - r.top;
+    if (down) {
+      const dx = e.clientX - down.x;
+      const dy = e.clientY - down.y;
+      if (Math.hypot(dx, dy) > 5) down.moved = true;
+      if (down.moved) {
+        cam.x = goal.x = down.cx - dx / cam.z;
+        cam.y = goal.y = down.cy - dy / cam.z;
+      }
+    }
+    const found = hitTest(mx, my);
+    callbacks.onHover?.(found && !down ? { owner: found.tree.owner, x: e.clientX, y: e.clientY } : null);
+  };
+  const onPointerUp = (e) => {
+    const d = down;
+    down = null;
+    if (!d || d.moved) return;
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const my = e.clientY - r.top;
+    const [wx, wy] = wld(mx, my);
+    const found = hitTest(mx, my);
+    if (found) {
+      callbacks.onSelectTree?.(found.tree, found.island);
+      return;
+    }
+    const isl = islands.find((s) => Math.abs(wx - s.x) < 165 && wy > s.y - 60 && wy < s.y + 90);
+    if (isl) {
+      zoomTo(isl.x, isl.y, Math.min(2, width / 360));
+    }
+  };
+  const onWheel = (e) => {
+    e.preventDefault();
+    zoomBy(e.deltaY < 0 ? 1.12 : 0.89);
+  };
+
+  fit();
+  goal.z = cam.z = homeZoom();
+
+  window.addEventListener("resize", onResize);
+  canvas.addEventListener("pointerdown", onPointerDown);
+  canvas.addEventListener("pointermove", onPointerMove);
+  canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+  rafId = requestAnimationFrame(drawFrame);
+
+  return {
+    setData({ islands: nextIslands, user, stageOneDone }) {
+      islands = nextIslands || [];
+      currentUser = user || null;
+      stageOneComplete = Boolean(stageOneDone);
+    },
+    zoomTo,
+    zoomBy,
+    focusUserIsland() {
+      const isl = islands.find((o) => currentUser && o.ownerId === currentUser.id);
+      if (isl) {
+        zoomTo(isl.x, isl.y - 60, Math.min(1.2, width / 420));
+        return true;
+      }
+      zoomTo(0, 0, homeZoom());
+      return false;
+    },
+    focusIsland(isl) {
+      if (!isl) return;
+      zoomTo(isl.x, isl.y - 60, Math.min(1, width / 450, height / 720));
+    },
+    destroy() {
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onResize);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("wheel", onWheel);
+      spriteCache.clear();
+    },
+  };
+}

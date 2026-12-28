@@ -8,6 +8,8 @@ import { useMobile } from "./hooks/useMobile";
 
 // بارگذاری تنبل و کد-اسپلیتینگ صفحه کیس‌استادی برای کاهش حجم باندل اولیه صفحه اصلی
 const ProjectDetail = lazy(() => import("./pages/ProjectDetail"));
+// بارگذاری تنبل کمپین تعاملی ROK – Growing Together بدون اثر روی باندل صفحه اصلی
+const GrowingTogether = lazy(() => import("./pages/GrowingTogether"));
 
 /**
  * کامپوننت ریشه برنامه (App Root).
@@ -37,6 +39,7 @@ function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/projects/:slug" element={<ProjectDetail />} />
+            <Route path="/growing-together" element={<GrowingTogether />} />
           </Routes>
         </Suspense>
       </div>
