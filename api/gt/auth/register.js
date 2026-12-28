@@ -4,46 +4,53 @@ import {
   signSessionToken,
   setSessionCookie,
   sanitizeUsername,
+  isAuthConfigured,
 } from "../_lib/auth.js";
 import { findIslandPosition } from "../_lib/campaign.js";
 import { checkRateLimit } from "../_lib/rateLimit.js";
+import { validateRegistration } from "../_lib/validation.js";
 
 /**
  * POST /api/gt/auth/register
- * ثبت‌نام واقعی کاربر، هش امن رمز عبور، ساخت جزیره اختصاصی و صدور HttpOnly Cookie.
+ * ثبت‌نام کاربر، هش رمز عبور، ساخت جزیره اختصاصی و صدور HttpOnly Cookie.
+ * نکات ایمنی:
+ * - بررسی JWT_SECRET قبل از ساخت هر رکورد در دیتابیس (جلوگیری از حساب بدون قابلیت ورود)
+ * - امضای توکن قبل از commit تراکنش
+ * - هش کردن رمز عبور قبل از باز کردن تراکنش دیتابیس (کوتاه بودن زمان قفل)
+ * - تبدیل خطای تکراری بودن هم‌زمان (ER_DUP_ENTRY) به 409 به جای 500
  */
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  if (!checkRateLimit(req, "gt_register", 10, 60_000).allowed) {
+  const rate = checkRateLimit(req, "gt_register", 10, 60_000);
+  if (!rate.allowed) {
+    res.setHeader("Retry-After", String(rate.retryAfter || 60));
     return res.status(429).json({ error: "Too many requests. Please wait a minute." });
   }
 
   if (!isDbConfigured()) {
-    return res.status(503).json({ error: "Database is not configured yet." });
+    return res.status(503).json({ error: "Service temporarily unavailable. Please try again later." });
+  }
+  if (!isAuthConfigured()) {
+    console.error("Register blocked: JWT_SECRET is missing or too short.");
+    return res.status(503).json({ error: "Sign-up is temporarily unavailable. Please try again later." });
   }
 
-  const username = sanitizeUsername(req.body?.username);
-  const email = String(req.body?.email || "").trim().toLowerCase();
-  const password = String(req.body?.password || "");
-
-  if (username.length < 2 || username.length > 24) {
-    return res.status(400).json({ error: "Username must be between 2 and 24 characters." });
+  const validation = validateRegistration(req.body, sanitizeUsername);
+  if (!validation.ok) {
+    return res.status(400).json({ error: validation.error });
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: "Please enter a valid email address." });
-  }
-  if (password.length < 6) {
-    return res.status(400).json({ error: "Password must be at least 6 characters." });
-  }
+  const { username, email, password } = validation.value;
 
-  const pool = getPool();
-  const conn = await pool.getConnection();
-
+  let conn = null;
   try {
+    const passwordHash = await hashPassword(password);
+    const pool = getPool();
+    conn = await pool.getConnection();
     await conn.beginTransaction();
 
     const [existing] = await conn.query(
@@ -53,16 +60,15 @@ export default async function handler(req, res) {
     if (existing.length) {
       await conn.rollback();
       const takenField =
-        existing[0].email.toLowerCase() === email ? "Email" : "Username";
+        String(existing[0].email).toLowerCase() === email ? "Email" : "Username";
       return res.status(409).json({ error: `${takenField} is already taken.` });
     }
 
-    const passwordHash = await hashPassword(password);
     const [userResult] = await conn.query(
       "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
       [username, email, passwordHash]
     );
-    const userId = userResult.insertId;
+    const userId = Number(userResult.insertId);
 
     const pos = await findIslandPosition(conn, 1);
     await conn.query(
@@ -70,18 +76,20 @@ export default async function handler(req, res) {
       [userId, `${username}’s island`, pos.x, pos.y]
     );
 
-    await conn.commit();
-
     const user = { id: userId, username, email };
     const token = signSessionToken(user);
-    setSessionCookie(res, token);
 
+    await conn.commit();
+    setSessionCookie(res, token);
     return res.status(201).json({ user });
   } catch (err) {
-    await conn.rollback().catch(() => {});
+    if (conn) await conn.rollback().catch(() => {});
+    if (err && (err.code === "ER_DUP_ENTRY" || err.errno === 1062)) {
+      return res.status(409).json({ error: "Username or email is already taken." });
+    }
     console.error("Register error:", err);
-    return res.status(500).json({ error: "Registration failed." });
+    return res.status(500).json({ error: "Registration failed. Please try again." });
   } finally {
-    conn.release();
+    if (conn) conn.release();
   }
 }

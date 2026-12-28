@@ -613,9 +613,7 @@ const DriftWall = ({
     return (
       <div
         key={id}
-        tabIndex={0}
-        role="button"
-        aria-label={item.title ?? "tile"}
+        aria-label={item.title ?? undefined}
         {...commonProps}
       >
         {inner}

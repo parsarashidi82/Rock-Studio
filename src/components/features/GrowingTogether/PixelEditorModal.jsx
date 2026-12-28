@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MINE_IMG_SRC, PAL, TPL } from "./assets";
+import { MINE_IMG_SRC, TPL } from "./assets";
+import { resolveColor } from "./worldEngine";
+import { useModalA11y } from "./useModalA11y";
 
 const N = 55;
 const SW = 55;
@@ -98,6 +100,13 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     "Draw above the island. The trunk starts at the white line."
   );
 
+  const dialogRef = useModalA11y(
+    () => {
+      if (!saving) onCancel();
+    },
+    { lockScroll: true }
+  );
+
   useEffect(() => {
     toolRef.current = tool;
   }, [tool]);
@@ -126,9 +135,9 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
       );
     }
     for (let i = 0; i < art.length; i++) {
-      const v = art[i];
-      if (v !== null) {
-        g.fillStyle = PAL[v] || v;
+      const resolved = resolveColor(art[i]);
+      if (resolved) {
+        g.fillStyle = resolved;
         g.fillRect((i % N) * c, ((i / N) | 0) * c, c, c);
       }
     }
@@ -172,10 +181,25 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     render();
   };
 
+  const renderRef = useRef(render);
+  const renderRafRef = useRef(null);
+
+  useEffect(() => {
+    renderRef.current = render;
+  });
+
+  const scheduleRender = () => {
+    if (renderRafRef.current !== null) return;
+    renderRafRef.current = requestAnimationFrame(() => {
+      renderRafRef.current = null;
+      renderRef.current();
+    });
+  };
+
   useEffect(() => {
     const img = new Image();
     img.src = MINE_IMG_SRC;
-    img.onload = render;
+    img.onload = () => renderRef.current();
     mineImgRef.current = img;
 
     if (existingTree?.art?.length) {
@@ -183,7 +207,10 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     }
     fit();
     window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      if (renderRafRef.current !== null) cancelAnimationFrame(renderRafRef.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -252,7 +279,11 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
   const inside = ([x, y]) => x >= 0 && y >= 0 && x < N && y < N;
 
   const onPointerDown = (e) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore capture errors on synthetic pointers
+    }
     if (toolRef.current === "move" && stageRef.current) {
       dragRef.current = [
         e.clientX + stageRef.current.scrollLeft,
@@ -264,7 +295,8 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     if (!inside(p)) return;
     if (toolRef.current === "pick") {
       const v = artRef.current[p[1] * N + p[0]];
-      if (v !== null) setColor(PAL[v] || v);
+      const resolved = resolveColor(v);
+      if (resolved) setColor(resolved);
       return;
     }
     snap();
@@ -283,7 +315,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     const p = at(e);
     hovRef.current = inside(p) ? p : null;
     if (paintRef.current) line(p);
-    render();
+    scheduleRender();
   };
 
   const onPointerUp = () => {
@@ -334,15 +366,21 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
   };
 
   return (
-    <div className="gt-editor-overlay" role="dialog" aria-modal="true">
+    <div
+      ref={dialogRef}
+      className="gt-editor-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="gt-editor-title"
+    >
       <div className="gt-editor-top">
-        <h2 style={{ margin: 0 }}>
+        <h2 id="gt-editor-title" style={{ margin: 0 }}>
           {existingTree ? "Edit your tree" : "Draw your tree"}
         </h2>
-        <span className="gt-muted" style={{ flex: 1 }}>
+        <span className="gt-muted" style={{ flex: 1 }} aria-live="polite">
           {hint}
         </span>
-        <button type="button" className="gt-btn" onClick={onCancel}>
+        <button type="button" className="gt-btn" onClick={onCancel} disabled={saving}>
           Cancel
         </button>
         <button
@@ -449,6 +487,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
           onPointerCancel={onPointerUp}
           onPointerLeave={() => {
             hovRef.current = null;
+            paintRef.current = false;
             render();
           }}
         />
@@ -478,7 +517,8 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
         <input
           className="gt-input"
           placeholder="Your message"
-          maxLength={80}
+          aria-label="Tree message"
+          maxLength={120}
           value={msg}
           onChange={(e) => setMsg(e.target.value)}
         />

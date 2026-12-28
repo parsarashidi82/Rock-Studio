@@ -2,9 +2,8 @@ import { SOCIAL_LINKS } from "@/lib/constants";
 
 /**
  * کامپوننت فرم ثبت پیام و اطلاعات ارتباطی استودیو رُک (Contact Form).
- * شامل اینپوت‌های نام، شماره تماس، متن پیام، وضعیت ارسال و لینک‌های مستقیم شبکه‌های اجتماعی.
- * از ویژگی‌های `data-r` برای پدیدار شدن تدریجی متناسب با اسکرول استفاده می‌کند.
- * 
+ * شامل اینپوت‌های نام، شماره تماس، متن پیام، فیلد مخفی ضد اسپم (Honeypot)، وضعیت ارسال و لینک‌های شبکه‌های اجتماعی.
+ *
  * @param {Object} props
  * @param {React.RefObject} props.formRef - ارجاع DOM به فرم
  * @param {React.RefObject} props.stRef - ارجاع DOM به متن وضعیت ارسال (پیام خطا یا موفقیت)
@@ -22,10 +21,33 @@ export default function ContactForm({ formRef, stRef }) {
       </div>
 
       <form id="f" ref={formRef} noValidate>
+        {/* فیلد تله اسپم: برای انسان‌ها کاملاً مخفی است و هرگز پر نمی‌شود */}
+        <input
+          type="text"
+          name="website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            left: "-9999px",
+            width: "1px",
+            height: "1px",
+            overflow: "hidden",
+            opacity: 0,
+            pointerEvents: "none",
+          }}
+        />
         <div className="r" data-r=".08,.22">
           <label className="fld">
             <span>Your name</span>
-            <input name="name" dir="auto" autoComplete="name" />
+            <input
+              name="name"
+              dir="auto"
+              autoComplete="name"
+              maxLength={80}
+              required
+            />
           </label>
         </div>
         <div className="r" data-r=".15,.29">
@@ -37,13 +59,21 @@ export default function ContactForm({ formRef, stRef }) {
               inputMode="tel"
               dir="auto"
               autoComplete="tel"
+              maxLength={24}
+              required
             />
           </label>
         </div>
         <div className="r" data-r=".22,.36">
           <label className="fld">
             <span>Message</span>
-            <textarea name="message" rows={3} dir="auto" />
+            <textarea
+              name="message"
+              rows={3}
+              dir="auto"
+              maxLength={3000}
+              required
+            />
           </label>
         </div>
         <div className="r row" data-r=".32,.44">

@@ -4,6 +4,7 @@ import { recalculateCampaign } from "./_lib/campaign.js";
 /**
  * GET /api/gt/campaign
  * دریافت وضعیت زنده کمپین، تعداد کل درخت‌ها، مرحله فعلی و سیاره‌های آزادشده از سرور.
+ * بدون نوشتن غیرضروری روی دیتابیس در هر درخواست GET (فقط خواندن).
  */
 export default async function handler(req, res) {
   if (req.method !== "GET") {
@@ -13,8 +14,8 @@ export default async function handler(req, res) {
 
   if (!isDbConfigured()) {
     return res.status(503).json({
-      error: "MYSQL_NOT_CONFIGURED",
-      message: "MySQL environment variables are not configured yet.",
+      error: "SERVICE_UNAVAILABLE",
+      message: "Live campaign data is temporarily unavailable.",
     });
   }
 

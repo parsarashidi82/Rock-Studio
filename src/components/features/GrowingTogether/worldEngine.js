@@ -5,13 +5,35 @@ function rnd(s) {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
+/**
+ * تبدیل مقدار سلول پیکسلی به رنگ معتبر CSS.
+ * فقط ایندکس صحیح ۰ تا طول پالت و رشته هگز #rrggbb پذیرفته می‌شود؛
+ * هر مقدار نامعتبر null برمی‌گرداند تا fillStyle قبلی روی سلول بعدی کشیده نشود.
+ */
+export function resolveColor(v) {
+  if (typeof v === "number") {
+    return Number.isInteger(v) && v >= 0 && v < PAL.length ? PAL[v] : null;
+  }
+  if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) {
+    return v;
+  }
+  return null;
+}
+
 export function drawPixelSprite(ctx, art, x, y, pixelSize) {
-  const n = Math.sqrt(art.length);
+  if (!Array.isArray(art) || !art.length || !(pixelSize > 0)) return;
+  const n = Math.round(Math.sqrt(art.length));
+  if (n < 1) return;
   for (let i = 0; i < art.length; i++) {
-    const v = art[i];
-    if (v !== null) {
-      ctx.fillStyle = PAL[v] || v;
-      ctx.fillRect(x + (i % n) * pixelSize, y + ((i / n) | 0) * pixelSize, pixelSize + 0.6, pixelSize + 0.6);
+    const color = resolveColor(art[i]);
+    if (color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(
+        x + (i % n) * pixelSize,
+        y + Math.floor(i / n) * pixelSize,
+        pixelSize + 0.6,
+        pixelSize + 0.6
+      );
     }
   }
 }
@@ -30,6 +52,9 @@ const CH = 460;
 /**
  * موتور مستقل رندر Canvas دنیای ROK – Growing Together.
  * تمام انیمیشن‌ها و تعاملات دوربین خارج از چرخه رندر React اجرا می‌شوند.
+ * - پشتیبانی از صفحات Retina/HiDPI با DPR (حداکثر ۲ برای کنترل مصرف حافظه)
+ * - توقف رندر هنگام مخفی بودن تب یا باز بودن ادیتور برای صرفه‌جویی در باتری
+ * - کش اسپرایت WeakMap به ازای هر آبجکت درخت (بدون نشتی حافظه و بدون اسپرایت کهنه)
  */
 export function createWorldEngine(canvas, callbacks = {}) {
   const ctx = canvas.getContext("2d");
@@ -48,6 +73,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
 
   let width = 1;
   let height = 1;
+  let dpr = 1;
   const cam = { x: 0, y: 0, z: 0.6 };
   let goal = { ...cam };
   let islands = [];
@@ -55,25 +81,23 @@ export function createWorldEngine(canvas, callbacks = {}) {
   let stageOneComplete = false;
   let rafId = null;
   let down = null;
+  let paused = false;
+  let destroyed = false;
 
-  // کش اسپرایت درخت‌ها روی OffscreenCanvas برای عملکرد بالا
-  const spriteCache = new Map();
+  const spriteCache = new WeakMap();
 
   function getTreeCanvas(tree) {
-    const key = `${tree.id}:${tree.art.length}:${tree.updatedAt || tree.plantedAt || ""}`;
-    if (spriteCache.has(key)) return spriteCache.get(key);
-    const n = Math.sqrt(tree.art.length);
+    if (!tree || !Array.isArray(tree.art) || !tree.art.length) return null;
+    const cached = spriteCache.get(tree);
+    if (cached) return cached;
+    const n = Math.max(1, Math.round(Math.sqrt(tree.art.length)));
     const off = document.createElement("canvas");
     off.width = n;
     off.height = n;
     const octx = off.getContext("2d");
     octx.imageSmoothingEnabled = false;
     drawPixelSprite(octx, tree.art, 0, 0, 1);
-    if (spriteCache.size > 400) {
-      const firstKey = spriteCache.keys().next().value;
-      spriteCache.delete(firstKey);
-    }
-    spriteCache.set(key, off);
+    spriteCache.set(tree, off);
     return off;
   }
 
@@ -82,8 +106,13 @@ export function createWorldEngine(canvas, callbacks = {}) {
   }
 
   function fit() {
-    width = canvas.width = canvas.clientWidth || 1;
-    height = canvas.height = canvas.clientHeight || 1;
+    dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    const cssW = canvas.clientWidth || window.innerWidth || 1;
+    const cssH = canvas.clientHeight || window.innerHeight || 1;
+    width = cssW;
+    height = cssH;
+    canvas.width = Math.max(1, Math.round(cssW * dpr));
+    canvas.height = Math.max(1, Math.round(cssH * dpr));
   }
 
   function scr(x, y) {
@@ -95,7 +124,8 @@ export function createWorldEngine(canvas, callbacks = {}) {
   }
 
   function treeSize(tree) {
-    const n = Math.sqrt(tree.art.length);
+    const len = Array.isArray(tree?.art) ? tree.art.length : 0;
+    const n = len > 0 ? Math.round(Math.sqrt(len)) : 0;
     return n > 32 ? [n * 6, n * 6] : [192, 192];
   }
 
@@ -103,7 +133,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
     for (let i = islands.length - 1; i >= 0; i--) {
       const isl = islands[i];
       const tr = isl.tree;
-      if (!tr || !tr.art) continue;
+      if (!tr || !Array.isArray(tr.art) || !tr.art.length) continue;
       const [sx, sy] = scr(isl.x + (tr.dx || 0), isl.y + (tr.dy || 0));
       const [tw, th] = treeSize(tr);
       const w = tw * cam.z;
@@ -137,7 +167,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
         if (r() < 0.3 && clouds.length) {
           const o = clouds[(r() * clouds.length) | 0];
           const [a, b] = scr(x + (r() - 0.5) * 260, y + (r() - 0.5) * 300);
-          if (o.img.complete) {
+          if (o.img.complete && o.img.naturalWidth > 0) {
             ctx.drawImage(o.img, a, b, o.w * cam.z, o.h * cam.z);
           }
         }
@@ -146,9 +176,14 @@ export function createWorldEngine(canvas, callbacks = {}) {
   }
 
   function drawFrame(now) {
+    if (destroyed) return;
+    rafId = requestAnimationFrame(drawFrame);
+    if (paused || document.hidden) return;
+
     const t = still ? 0 : now / 1000;
     for (const k in cam) cam[k] += (goal[k] - cam[k]) * 0.14;
 
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.imageSmoothingEnabled = false;
 
@@ -178,13 +213,13 @@ export function createWorldEngine(canvas, callbacks = {}) {
 
     SKY_LAYOUT.forEach(([k, X, Y]) => {
       const o = clouds[k];
-      if (!o || !o.img.complete) return;
+      if (!o || !o.img.complete || o.img.naturalWidth === 0) return;
       const [x, y] = scr(X, Y);
       ctx.drawImage(o.img, x, y, o.w * cam.z, o.h * cam.z);
     });
 
     // جزیره‌های شناور و نام صاحبان آن‌ها
-    if (mineImg.complete) {
+    if (mineImg.complete && mineImg.naturalWidth > 0) {
       for (const isl of islands) {
         const [x, y] = scr(isl.x - 165, isl.y);
         if (x > width || y > height || x + 330 * cam.z < 0 || y + 190 * cam.z < -200) {
@@ -195,7 +230,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
           ctx.fillStyle = "#fff";
           ctx.textAlign = "center";
           ctx.font = `${Math.max(13, 22 * Math.min(1.2, cam.z))}px DotGothic16, monospace`;
-          ctx.fillText(isl.name, x + 165 * cam.z, y + 185 * cam.z);
+          ctx.fillText(isl.name || "Island", x + 165 * cam.z, y + 185 * cam.z);
         }
       }
     }
@@ -204,7 +239,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
     let myIsland = null;
     for (const isl of islands) {
       const tr = isl.tree;
-      if (!tr || !tr.art) continue;
+      if (!tr || !Array.isArray(tr.art) || !tr.art.length) continue;
       if (currentUser && tr.ownerId === currentUser.id) myIsland = isl;
       const [sx, sy] = scr(isl.x + (tr.dx || 0), isl.y + (tr.dy || 0));
       const [tw] = treeSize(tr);
@@ -213,19 +248,20 @@ export function createWorldEngine(canvas, callbacks = {}) {
         continue;
       }
       const off = getTreeCanvas(tr);
-      ctx.drawImage(off, sx - w / 2, sy - w, w, w);
+      if (off) ctx.drawImage(off, sx - w / 2, sy - w, w, w);
     }
 
     // نشانگر Your Tree بالای درخت خود کاربر
-    if (myIsland && myIsland.tree) {
+    if (myIsland && myIsland.tree && Array.isArray(myIsland.tree.art) && myIsland.tree.art.length) {
       const m = myIsland.tree;
       const [x, y] = scr(myIsland.x + (m.dx || 0), myIsland.y + (m.dy || 0));
-      const n = Math.sqrt(m.art.length);
-      const top = m.art.findIndex((v) => v !== null);
+      const n = Math.max(1, Math.round(Math.sqrt(m.art.length)));
+      const topIndex = m.art.findIndex((v) => v !== null);
+      const safeTopRow = topIndex >= 0 ? Math.floor(topIndex / n) : 0;
       const q = treeSize(m)[1] / n;
       const k = Math.max(0.65, Math.min(1.1, cam.z));
       ctx.save();
-      ctx.translate(x, y - (n - ((top / n) | 0)) * q * cam.z);
+      ctx.translate(x, y - (n - safeTopRow) * q * cam.z);
       ctx.scale(k, k);
       ctx.fillStyle = "#141238e6";
       ctx.strokeStyle = "#3a356c";
@@ -255,7 +291,9 @@ export function createWorldEngine(canvas, callbacks = {}) {
         ],
       ].forEach(([col, rects]) => {
         ctx.fillStyle = col;
-        rects.forEach(([a, b, rw, rh]) => ctx.fillRect(30 + a * 3.5, -91 + b * 3.5, rw * 3.5, rh * 3.5));
+        rects.forEach(([a, b, rw, rh]) =>
+          ctx.fillRect(30 + a * 3.5, -91 + b * 3.5, rw * 3.5, rh * 3.5)
+        );
       });
       ctx.fillStyle = "#fff";
       ctx.textAlign = "left";
@@ -273,14 +311,17 @@ export function createWorldEngine(canvas, callbacks = {}) {
       ctx.stroke();
       ctx.restore();
     }
-
-    rafId = requestAnimationFrame(drawFrame);
   }
 
   const onResize = () => fit();
   const onPointerDown = (e) => {
-    down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
-    canvas.setPointerCapture(e.pointerId);
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, id: e.pointerId };
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // در برخی مرورگرهای لمسی ممکن است پوینتر از قبل آزاد شده باشد
+    }
   };
   const onPointerMove = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -296,12 +337,31 @@ export function createWorldEngine(canvas, callbacks = {}) {
       }
     }
     const found = hitTest(mx, my);
-    callbacks.onHover?.(found && !down ? { owner: found.tree.owner, x: e.clientX, y: e.clientY } : null);
+    callbacks.onHover?.(
+      found && !down ? { owner: found.tree.owner, x: e.clientX, y: e.clientY } : null
+    );
+  };
+  const clearPointer = () => {
+    down = null;
+    callbacks.onHover?.(null);
+  };
+  const onPointerCancel = () => {
+    clearPointer();
+  };
+  const onPointerLeave = () => {
+    if (!down) callbacks.onHover?.(null);
   };
   const onPointerUp = (e) => {
     const d = down;
-    down = null;
-    if (!d || d.moved) return;
+    clearPointer();
+    if (d && d.id !== undefined) {
+      try {
+        if (canvas.hasPointerCapture(d.id)) canvas.releasePointerCapture(d.id);
+      } catch {
+        // ignore release errors
+      }
+    }
+    if (!d || d.moved || e.type === "pointercancel") return;
     const r = canvas.getBoundingClientRect();
     const mx = e.clientX - r.left;
     const my = e.clientY - r.top;
@@ -311,7 +371,9 @@ export function createWorldEngine(canvas, callbacks = {}) {
       callbacks.onSelectTree?.(found.tree, found.island);
       return;
     }
-    const isl = islands.find((s) => Math.abs(wx - s.x) < 165 && wy > s.y - 60 && wy < s.y + 90);
+    const isl = islands.find(
+      (s) => Math.abs(wx - s.x) < 165 && wy > s.y - 60 && wy < s.y + 90
+    );
     if (isl) {
       zoomTo(isl.x, isl.y, Math.min(2, width / 360));
     }
@@ -328,6 +390,9 @@ export function createWorldEngine(canvas, callbacks = {}) {
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerCancel);
+  canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.addEventListener("lostpointercapture", onPointerCancel);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   rafId = requestAnimationFrame(drawFrame);
 
@@ -336,6 +401,10 @@ export function createWorldEngine(canvas, callbacks = {}) {
       islands = nextIslands || [];
       currentUser = user || null;
       stageOneComplete = Boolean(stageOneDone);
+    },
+    setPaused(value) {
+      paused = Boolean(value);
+      if (paused) clearPointer();
     },
     zoomTo,
     zoomBy,
@@ -353,13 +422,16 @@ export function createWorldEngine(canvas, callbacks = {}) {
       zoomTo(isl.x, isl.y - 60, Math.min(1, width / 450, height / 720));
     },
     destroy() {
+      destroyed = true;
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerCancel);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
+      canvas.removeEventListener("lostpointercapture", onPointerCancel);
       canvas.removeEventListener("wheel", onWheel);
-      spriteCache.clear();
     },
   };
 }

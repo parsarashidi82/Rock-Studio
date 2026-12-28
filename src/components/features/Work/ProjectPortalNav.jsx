@@ -232,6 +232,12 @@ export default function ProjectPortalNav({
               triggerNavigation(prevProject, "left");
             }
           }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              triggerNavigation(prevProject, "left");
+            }
+          }}
           className={`fixed left-0 top-0 bottom-0 z-[70] w-24 md:w-36 cursor-pointer select-none transition-colors duration-300 ${
             activeSide === "left" || mobilePreview === "left"
               ? "bg-gradient-to-r from-[#67E8F9]/15 via-[#67E8F9]/5 to-transparent"
@@ -273,6 +279,12 @@ export default function ProjectPortalNav({
           onClick={(e) => {
             // در ماوس دسکتاپ مستقیماً کلیک کند
             if (e.pointerType === "mouse" || !("ontouchstart" in window)) {
+              triggerNavigation(nextProject, "right");
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
               triggerNavigation(nextProject, "right");
             }
           }}

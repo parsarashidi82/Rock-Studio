@@ -10,6 +10,9 @@ import { createWorldEngine } from "../components/features/GrowingTogether/worldE
 import PixelEditorModal from "../components/features/GrowingTogether/PixelEditorModal";
 import TreeInspectorModal from "../components/features/GrowingTogether/TreeInspectorModal";
 import AuthModal from "../components/features/GrowingTogether/AuthModal";
+import AccountModal from "../components/features/GrowingTogether/AccountModal";
+import { fetchJson } from "../lib/fetchJson";
+import { applySeo, resetSeo } from "../lib/seo";
 import "../components/features/GrowingTogether/growingTogether.css";
 
 const DEFAULT_CAMPAIGN = {
@@ -38,13 +41,11 @@ const DEFAULT_CAMPAIGN = {
   ],
 };
 
+const FRIENDLY_DB_NOTICE =
+  "Live world connection is temporarily unavailable. You can still explore; saving will resume once service is back.";
+
 /**
  * صفحه کمپین تعاملی ROK – Growing Together (/growing-together).
- *
- * معماری:
- * - موتور Canvas کاملاً مستقل در worldEngine.js (بدون تداخل با رندر React)
- * - دریافت داده‌ها و وضعیت مراحل کمپین از بک‌اند MySQL (/api/gt/*)
- * - استایل‌ها اسکوپ‌شده تحت .gt-root بدون اثر روی سایت اصلی ROK Studio
  */
 export default function GrowingTogether() {
   const canvasRef = useRef(null);
@@ -52,6 +53,13 @@ export default function GrowingTogether() {
   const exploreQueueRef = useRef([]);
   const lastSeenRef = useRef(null);
   const pendingEditorRef = useRef(false);
+  const focusIslandAfterLoadRef = useRef(false);
+  const toastTimerRef = useRef(null);
+  const likePendingRef = useRef(false);
+  const userRef = useRef(null);
+  const modalOpenRef = useRef(false);
+  const worldReqSeqRef = useRef(0);
+  const worldAbortRef = useRef(null);
 
   const [planetId, setPlanetId] = useState(1);
   const [user, setUser] = useState(null);
@@ -66,12 +74,22 @@ export default function GrowingTogether() {
   const [showAccount, setShowAccount] = useState(false);
   const [savingTree, setSavingTree] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [likeBusy, setLikeBusy] = useState(false);
+
+  const anyModalOpen = showAuth || showEditor || showAccount || Boolean(selected);
+
+  useEffect(() => {
+    modalOpenRef.current = anyModalOpen;
+    userRef.current = user;
+  }, [anyModalOpen, user]);
 
   const showToast = useCallback((text) => {
     setToastMsg(text);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === text ? "" : cur));
-    }, 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMsg("");
+      toastTimerRef.current = null;
+    }, 3600);
   }, []);
 
   const myTree = useMemo(() => {
@@ -90,10 +108,8 @@ export default function GrowingTogether() {
   );
 
   const activeStage = useMemo(() => {
-    const stages = campaign.stages || DEFAULT_CAMPAIGN.stages;
-    return (
-      stages.find((s) => !s.completed) || stages[stages.length - 1]
-    );
+    const stages = campaign.stages?.length ? campaign.stages : DEFAULT_CAMPAIGN.stages;
+    return stages.find((s) => !s.completed) || stages[stages.length - 1];
   }, [campaign]);
 
   const oxygenPct = useMemo(() => {
@@ -101,72 +117,114 @@ export default function GrowingTogether() {
     return Math.min(100, (campaign.totalTrees / goal) * 100);
   }, [campaign.totalTrees, activeStage]);
 
+  // فهرست داینامیک سیاره‌ها از وضعیت کمپین (اتحاد سیاره‌های باز و مراحل + ۱)
+  const planetOptions = useMemo(() => {
+    const allSet = new Set([1]);
+    (campaign.unlockedPlanets || []).forEach((p) => {
+      const n = Number(p);
+      if (Number.isInteger(n) && n >= 1 && n <= 50) allSet.add(n);
+    });
+    (campaign.stages || []).forEach((s) => {
+      const base = Number(s.unlocksPlanet);
+      if (Number.isInteger(base) && base >= 1) {
+        allSet.add(base);
+        if (base + 1 <= 50) allSet.add(base + 1);
+      }
+    });
+    const unlockedSet = new Set(
+      (campaign.unlockedPlanets?.length ? campaign.unlockedPlanets : [1]).map(Number)
+    );
+    return [...allSet]
+      .sort((a, b) => a - b)
+      .map((id) => ({ id, unlocked: unlockedSet.has(id) }));
+  }, [campaign]);
+
   const loadCampaign = useCallback(async () => {
     try {
-      const res = await fetch("/api/gt/campaign");
-      if (res.status === 503) {
-        setDbNotice(
-          "MySQL database is not connected yet. Add MYSQL_* and JWT_SECRET env vars in Vercel to enable live saving."
-        );
-        return;
-      }
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await fetchJson("/api/gt/campaign", { credentials: "same-origin" });
       setCampaign(data);
       setDbNotice("");
+      return true;
     } catch {
-      // حالت آفلاین / در دسترس نبودن موقت شبکه
+      setDbNotice((prev) => prev || FRIENDLY_DB_NOTICE);
+      return false;
     }
   }, []);
 
-  const loadWorld = useCallback(async (targetPlanet = 1) => {
+  // دریافت دنیای هر سیاره با محافظ درخواست‌های کهنه (Race Condition) و AbortController
+  const loadWorld = useCallback(async (targetPlanet, externalSignal) => {
+    const seq = ++worldReqSeqRef.current;
+    if (!externalSignal) {
+      if (worldAbortRef.current) worldAbortRef.current.abort();
+      const controller = new AbortController();
+      worldAbortRef.current = controller;
+      externalSignal = controller.signal;
+    }
+
     try {
-      const res = await fetch(`/api/gt/trees?planet=${targetPlanet}`);
-      if (res.status === 503) return;
-      if (!res.ok) return;
-      const data = await res.json();
-      setIslands(data.islands || []);
-    } catch {
-      // نادیده گرفتن خطای موقت شبکه
+      const data = await fetchJson(
+        `/api/gt/trees?planet=${encodeURIComponent(targetPlanet)}`,
+        { credentials: "same-origin", signal: externalSignal }
+      );
+      if (seq !== worldReqSeqRef.current) return false;
+      setIslands(Array.isArray(data.islands) ? data.islands : []);
+      return true;
+    } catch (err) {
+      if (err?.name === "AbortError" || seq !== worldReqSeqRef.current) return false;
+      setDbNotice((prev) => prev || FRIENDLY_DB_NOTICE);
+      return false;
     }
   }, []);
 
   const loadSession = useCallback(async () => {
     try {
-      const res = await fetch("/api/gt/auth/me");
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await fetchJson("/api/gt/auth/me", { credentials: "same-origin" });
       setUser(data.user || null);
     } catch {
       setUser(null);
     }
   }, []);
 
-  // راه‌اندازی اولیه موتور Canvas
+  // راه‌اندازی یک‌باره موتور Canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
 
     const engine = createWorldEngine(canvas, {
-      onHover: (tip) => setHoverTip(tip),
+      onHover: (tip) => {
+        if (modalOpenRef.current) {
+          setHoverTip(null);
+          return;
+        }
+        setHoverTip(tip);
+      },
       onSelectTree: async (tree, island) => {
         setSelected({ tree, island });
+        // بازدید صاحب درخت توسط خودش ثبت نمی‌شود
+        if (userRef.current && tree.ownerId === userRef.current.id) return;
         try {
-          const res = await fetch(`/api/gt/trees/${tree.id}/interact`, {
+          const data = await fetchJson(`/api/gt/trees/${tree.id}/interact`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
             body: JSON.stringify({ action: "view" }),
           });
-          if (res.ok) {
-            const data = await res.json();
+          if (typeof data.views === "number") {
             setSelected((cur) =>
               cur && cur.tree.id === tree.id
                 ? { ...cur, tree: { ...cur.tree, views: data.views } }
                 : cur
             );
+            setIslands((prev) =>
+              prev.map((isl) =>
+                isl.tree?.id === tree.id
+                  ? { ...isl, tree: { ...isl.tree, views: data.views } }
+                  : isl
+              )
+            );
           }
         } catch {
-          // خطای غیربحرانی
+          // ثبت بازدید غیربحرانی است
         }
       },
     });
@@ -178,17 +236,48 @@ export default function GrowingTogether() {
     };
   }, []);
 
+  // متادیتای سئوی اختصاصی صفحه کمپین
+  useEffect(() => {
+    applySeo({
+      title: "ROK Growing Together — Plant a Tree. Grow Together.",
+      description:
+        "Plant your pixel tree on a floating island and grow a living galaxy together with the global Rok Studio community.",
+      path: "/growing-together",
+    });
+    return () => resetSeo();
+  }, []);
+
   // همگام‌سازی داده‌ها با موتور Canvas بدون بازسازی آن
   useEffect(() => {
     engineRef.current?.setData({ islands, user, stageOneDone });
   }, [islands, user, stageOneDone]);
 
-  // دریافت اولیه و Polling هوشمند برای شمارنده زنده کمپین
+  // توقف رندر پس‌زمینه هنگام باز بودن ادیتور یا فرم ورود برای صرفه‌جویی در CPU/GPU
+  useEffect(() => {
+    engineRef.current?.setPaused(Boolean(showEditor || showAuth || showAccount));
+  }, [showEditor, showAuth, showAccount]);
+
+  // فوکوس روی جزیره کاربر پس از کامل شدن لود جزیره‌ها (مثلاً بعد از تغییر سیاره یا کاشت درخت)
+  useEffect(() => {
+    if (!focusIslandAfterLoadRef.current || !user) return undefined;
+    const found = islands.some((o) => o.ownerId === user.id);
+    if (found) {
+      focusIslandAfterLoadRef.current = false;
+      engineRef.current?.focusUserIsland();
+      return undefined;
+    }
+    // اگر جزیره در این سیاره نبود، تمرکز فقط یک‌بار ریست شود و فلگ آزاد بماند تا لودهای بعدی دوربین را نکشند
+    const release = setTimeout(() => {
+      focusIslandAfterLoadRef.current = false;
+    }, 1200);
+    return () => clearTimeout(release);
+  }, [islands, user]);
+
+  // دریافت نشست و کمپین فقط یک بار در ابتدا + Polling دوره‌ای بدون وابستگی به planetId
   useEffect(() => {
     const bootId = setTimeout(() => {
       loadSession();
       loadCampaign();
-      loadWorld(planetId);
     }, 0);
     const id = setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -199,7 +288,42 @@ export default function GrowingTogether() {
       clearTimeout(bootId);
       clearInterval(id);
     };
-  }, [loadSession, loadCampaign, loadWorld, planetId]);
+  }, [loadSession, loadCampaign]);
+
+  // بارگذاری درخت‌های سیاره فعلی (فقط هنگام تغییر سیاره) و رفرش ملایم دوره‌ای
+  useEffect(() => {
+    const controller = new AbortController();
+    const initialLoadTimer = setTimeout(() => {
+      loadWorld(planetId, controller.signal);
+    }, 0);
+
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadWorld(planetId);
+      }
+    }, 20000);
+
+    return () => {
+      clearTimeout(initialLoadTimer);
+      controller.abort();
+      clearInterval(id);
+      worldReqSeqRef.current += 1;
+    };
+  }, [planetId, loadWorld]);
+
+  // پاک‌سازی تایمر توست هنگام خروج
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (worldAbortRef.current) worldAbortRef.current.abort();
+    };
+  }, []);
+
+  const handlePlanetChange = (nextPlanet) => {
+    if (nextPlanet === planetId) return;
+    setPlanetId(nextPlanet);
+    setSelected(null);
+  };
 
   const handlePlantClick = () => {
     if (!user) {
@@ -224,31 +348,69 @@ export default function GrowingTogether() {
   };
 
   const handleLogout = async () => {
-    await fetch("/api/gt/auth/logout", { method: "POST" }).catch(() => {});
+    try {
+      await fetchJson("/api/gt/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+    } catch {
+      // در صورت خطای شبکه هم وضعیت محلی پاک می‌شود
+    }
     setUser(null);
     setShowAccount(false);
+    // پاک‌سازی وضعیت liked شخصی از همه درخت‌های نمایش‌داده‌شده
+    setIslands((prev) =>
+      prev.map((isl) =>
+        isl.tree ? { ...isl, tree: { ...isl.tree, liked: false } } : isl
+      )
+    );
+    setSelected((cur) =>
+      cur ? { ...cur, tree: { ...cur.tree, liked: false } } : cur
+    );
     showToast("Signed out.");
+    loadWorld(planetId);
   };
 
   const handleSaveTree = async ({ art, msg }) => {
+    if (savingTree) return;
     setSavingTree(true);
     try {
-      const res = await fetch("/api/gt/trees", {
+      const data = await fetchJson("/api/gt/trees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ art, msg }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Could not save tree.");
-      }
       if (data.campaign) setCampaign(data.campaign);
-      await loadWorld(planetId);
+
+      const targetPlanet =
+        Number.isInteger(Number(data.planetId)) && Number(data.planetId) >= 1
+          ? Number(data.planetId)
+          : planetId;
+      const planetChanged = targetPlanet !== planetId;
+      focusIslandAfterLoadRef.current = true;
+
+      if (planetChanged) {
+        setPlanetId(targetPlanet);
+      } else {
+        await loadWorld(targetPlanet);
+      }
+
       setShowEditor(false);
       showToast("Your tree is planted in the shared galaxy!");
-      setTimeout(() => engineRef.current?.focusUserIsland(), 150);
+      setTimeout(() => {
+        engineRef.current?.focusUserIsland();
+      }, planetChanged ? 450 : 200);
     } catch (err) {
-      showToast(err.message || "Could not save tree.");
+      if (err.status === 401) {
+        setShowEditor(false);
+        setUser(null);
+        pendingEditorRef.current = true;
+        setShowAuth(true);
+        showToast("Your session expired. Please sign in again.");
+      } else {
+        showToast(err.message || "Could not save tree.");
+      }
     } finally {
       setSavingTree(false);
     }
@@ -260,34 +422,39 @@ export default function GrowingTogether() {
       setShowAuth(true);
       return;
     }
+    if (likePendingRef.current || !tree?.id) return;
+    likePendingRef.current = true;
+    setLikeBusy(true);
     try {
-      const res = await fetch(`/api/gt/trees/${tree.id}/interact`, {
+      const data = await fetchJson(`/api/gt/trees/${tree.id}/interact`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "like" }),
+        credentials: "same-origin",
+        body: JSON.stringify({ action: tree.liked ? "unlike" : "like" }),
       });
-      if (!res.ok) return;
-      const data = await res.json();
+      const patch = (t) => ({
+        ...t,
+        likes: typeof data.likes === "number" ? data.likes : t.likes,
+        liked: typeof data.liked === "boolean" ? data.liked : !t.liked,
+      });
       setSelected((cur) =>
-        cur && cur.tree.id === tree.id
-          ? {
-              ...cur,
-              tree: { ...cur.tree, likes: data.likes, liked: data.liked },
-            }
-          : cur
+        cur && cur.tree.id === tree.id ? { ...cur, tree: patch(cur.tree) } : cur
       );
       setIslands((prev) =>
         prev.map((isl) =>
-          isl.tree?.id === tree.id
-            ? {
-                ...isl,
-                tree: { ...isl.tree, likes: data.likes, liked: data.liked },
-              }
-            : isl
+          isl.tree?.id === tree.id ? { ...isl, tree: patch(isl.tree) } : isl
         )
       );
-    } catch {
-      // نادیده گرفتن خطای موقت
+    } catch (err) {
+      if (err.status === 401) {
+        setUser(null);
+        showToast("Please sign in again to like trees.");
+      } else {
+        showToast(err.message || "Could not update like.");
+      }
+    } finally {
+      likePendingRef.current = false;
+      setLikeBusy(false);
     }
   };
 
@@ -320,14 +487,15 @@ export default function GrowingTogether() {
 
   return (
     <div className={`gt-root ${stageOneDone ? "gt-bloom" : ""}`}>
+      <h1 className="sr-only">ROK Growing Together — Plant a Tree. Grow Together.</h1>
       <canvas
         ref={canvasRef}
         className="gt-world"
-        aria-label="Galaxy of floating islands"
+        aria-label="Interactive galaxy of floating islands. Use Explore to visit other trees."
       />
 
       <header className="gt-header">
-        <Link to="/" className="gt-brand">
+        <Link to="/" className="gt-brand" aria-label="ROK Studio Home">
           <img
             src={HEADER_LOGO_SRC}
             alt=""
@@ -349,14 +517,14 @@ export default function GrowingTogether() {
               />
               {(Math.floor(oxygenPct * 10) / 10).toFixed(1)}%
             </div>
-            <div className="gt-bar">
+            <div className="gt-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(oxygenPct)}>
               <div className="gt-fill" style={{ width: `${oxygenPct}%` }} />
             </div>
           </div>
           <div className="gt-stat">
-            {campaign.totalTrees.toLocaleString("en")}
+            {Number(campaign.totalTrees || 0).toLocaleString("en")}
             {"\n"}
-            {`Goal: ${(activeStage?.goalTrees || 1000).toLocaleString("en")}`}
+            {`Goal: ${Number(activeStage?.goalTrees || 1000).toLocaleString("en")}`}
           </div>
           <img
             className="gt-slogan"
@@ -380,24 +548,26 @@ export default function GrowingTogether() {
         </button>
       </header>
 
-      <div className="gt-planets">
-        {[1, 2].map((p) => {
-          const unlocked = (campaign.unlockedPlanets || [1]).includes(p);
-          return (
-            <button
-              key={p}
-              type="button"
-              disabled={!unlocked}
-              className={`gt-planet-pill ${planetId === p ? "active" : ""}`}
-              onClick={() => setPlanetId(p)}
-            >
-              {unlocked ? `Planet ${p}` : `Planet ${p} (Locked)`}
-            </button>
-          );
-        })}
+      <div className="gt-planets" role="group" aria-label="Planets">
+        {planetOptions.map(({ id, unlocked }) => (
+          <button
+            key={id}
+            type="button"
+            disabled={!unlocked}
+            className={`gt-planet-pill ${planetId === id ? "active" : ""}`}
+            aria-pressed={planetId === id}
+            onClick={() => unlocked && handlePlanetChange(id)}
+          >
+            {unlocked ? `Planet ${id}` : `Planet ${id} (Locked)`}
+          </button>
+        ))}
       </div>
 
-      {dbNotice && <div className="gt-notice">{dbNotice}</div>}
+      {dbNotice && (
+        <div className="gt-notice" role="status">
+          {dbNotice}
+        </div>
+      )}
 
       <div className="gt-card">
         <img
@@ -431,7 +601,7 @@ export default function GrowingTogether() {
         </button>
         <button
           type="button"
-          aria-label="Galaxy view"
+          aria-label="Focus my island"
           onClick={() => {
             const ok = engineRef.current?.focusUserIsland();
             if (!ok) showToast("Sign in to jump to your island.");
@@ -454,17 +624,20 @@ export default function GrowingTogether() {
         </button>
       </div>
 
-      {hoverTip && (
+      {hoverTip && !anyModalOpen && (
         <div
           className="gt-tip"
-          style={{ left: hoverTip.x + 12, top: hoverTip.y + 12 }}
+          style={{
+            left: Math.max(8, Math.min(hoverTip.x + 12, window.innerWidth - 170)),
+            top: Math.max(8, Math.min(hoverTip.y + 12, window.innerHeight - 44)),
+          }}
         >
           {hoverTip.owner}’s tree
         </div>
       )}
 
       {toastMsg && (
-        <div className="gt-tip" style={{ left: 16, bottom: 86 }}>
+        <div className="gt-toast" role="status" aria-live="polite">
           {toastMsg}
         </div>
       )}
@@ -494,6 +667,7 @@ export default function GrowingTogether() {
           island={selected.island}
           isOwner={Boolean(user && selected.tree.ownerId === user.id)}
           onLike={handleLikeTree}
+          likeDisabled={likeBusy}
           onEdit={() => {
             setSelected(null);
             setShowEditor(true);
@@ -503,39 +677,13 @@ export default function GrowingTogether() {
       )}
 
       {showAccount && user && (
-        <div className="gt-backdrop" onClick={() => setShowAccount(false)}>
-          <div
-            className="gt-modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2>{user.username}</h2>
-            <div className="gt-muted" style={{ fontSize: 13 }}>
-              Your island and tree stay in the shared galaxy after you sign out.
-            </div>
-            <button
-              type="button"
-              className="gt-btn gt-btn-primary"
-              onClick={() => {
-                setShowAccount(false);
-                setShowEditor(true);
-              }}
-            >
-              {myTree ? "Edit my tree" : "Plant my tree"}
-            </button>
-            <button type="button" className="gt-btn" onClick={handleLogout}>
-              Sign out
-            </button>
-            <button
-              type="button"
-              className="gt-btn"
-              onClick={() => setShowAccount(false)}
-            >
-              Close
-            </button>
-          </div>
-        </div>
+        <AccountModal
+          user={user}
+          myTree={myTree}
+          onEditTree={() => setShowEditor(true)}
+          onLogout={handleLogout}
+          onClose={() => setShowAccount(false)}
+        />
       )}
     </div>
   );

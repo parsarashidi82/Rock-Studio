@@ -1,8 +1,70 @@
 /**
- * محاسبه سمت سرور وضعیت مراحل کمپین و باز شدن سیاره‌ها.
- * هیچ‌یک از این اعداد در فرانت‌اند قابل دستکاری نیستند.
+ * محاسبه وضعیت مراحل کمپین و باز شدن سیاره‌ها.
+ * منطق خالص در computeCampaignProgress بدون نیاز به دیتابیس قابل تست است.
  */
-export async function recalculateCampaign(conn) {
+
+/**
+ * محاسبه خالص پیشرفت کمپین از روی تعداد کل درخت‌ها و تعریف مراحل.
+ * نکته سازگاری با دیتابیس فعلی: ستون unlocks_planet شماره سیاره پایه مرحله است (۱ و ۲)
+ * و سیاره بازشده بعدی = unlocks_planet + 1 (مرحله ۱ سیاره ۲ را باز می‌کند).
+ */
+export function computeCampaignProgress(totalTreesInput, stagesInput = []) {
+  const totalTrees = Math.max(0, Number(totalTreesInput) || 0);
+  const stages = Array.isArray(stagesInput) ? [...stagesInput] : [];
+  stages.sort(
+    (a, b) =>
+      Number(a.stage_number ?? a.stageNumber ?? 0) -
+      Number(b.stage_number ?? b.stageNumber ?? 0)
+  );
+
+  let currentStage = 1;
+  const unlockedSet = new Set([1]);
+
+  for (const s of stages) {
+    const goal = Number(s.goal_trees ?? s.goalTrees ?? 0);
+    const stageNum = Number(s.stage_number ?? s.stageNumber ?? 1);
+    const unlocksPlanet = Number(s.unlocks_planet ?? s.unlocksPlanet ?? 1);
+    if (totalTrees >= goal) {
+      unlockedSet.add(unlocksPlanet + 1);
+      currentStage = Math.max(currentStage, stageNum + 1);
+    }
+  }
+
+  const maxStage = stages.length
+    ? Math.max(...stages.map((s) => Number(s.stage_number ?? s.stageNumber ?? 1)))
+    : 1;
+  const clampedStage = Math.min(currentStage, maxStage);
+  const unlockedPlanets = [...unlockedSet].sort((a, b) => a - b);
+  const allStagesCompleted =
+    stages.length > 0 &&
+    stages.every((s) => totalTrees >= Number(s.goal_trees ?? s.goalTrees ?? 0));
+
+  return {
+    totalTrees,
+    currentStage: clampedStage,
+    unlockedPlanets,
+    allStagesCompleted,
+    stages: stages.map((s) => {
+      const goal = Number(s.goal_trees ?? s.goalTrees ?? 0);
+      return {
+        stageNumber: Number(s.stage_number ?? s.stageNumber),
+        name: s.name,
+        goalTrees: goal,
+        unlocksPlanet: Number(s.unlocks_planet ?? s.unlocksPlanet),
+        atmosphereTheme: s.atmosphere_theme ?? s.atmosphereTheme,
+        rewardLabel: s.reward_label ?? s.rewardLabel,
+        completed: totalTrees >= goal,
+      };
+    }),
+  };
+}
+
+/**
+ * خواندن زنده وضعیت کمپین از روی COUNT درخت‌ها و جدول مراحل.
+ * به صورت پیش‌فرض هیچ نوشتنی روی دیتابیس انجام نمی‌شود (مناسب GET)؛
+ * فقط هنگام کاشت/ویرایش درخت با persist: true جدول کش campaign_state هم به‌روز می‌شود.
+ */
+export async function recalculateCampaign(conn, { persist = false } = {}) {
   const [[countRow]] = await conn.query(
     "SELECT COUNT(*) AS total FROM trees"
   );
@@ -12,45 +74,33 @@ export async function recalculateCampaign(conn) {
     "SELECT stage_number, name, goal_trees, unlocks_planet, atmosphere_theme, reward_label FROM campaign_stages ORDER BY stage_number ASC"
   );
 
-  let currentStage = 1;
-  const unlockedSet = new Set([1]);
+  const progress = computeCampaignProgress(totalTrees, stages);
 
-  for (const s of stages) {
-    if (totalTrees >= Number(s.goal_trees)) {
-      unlockedSet.add(Number(s.unlocks_planet) + 1);
-      currentStage = Math.max(currentStage, Number(s.stage_number) + 1);
-    }
+  if (persist) {
+    await conn.query(
+      "INSERT INTO campaign_state (id, total_trees, current_stage, unlocked_planets) VALUES (1, ?, ?, ?) ON DUPLICATE KEY UPDATE total_trees = VALUES(total_trees), current_stage = VALUES(current_stage), unlocked_planets = VALUES(unlocked_planets)",
+      [
+        progress.totalTrees,
+        progress.currentStage,
+        JSON.stringify(progress.unlockedPlanets),
+      ]
+    );
   }
 
-  const maxStage = stages.length
-    ? Number(stages[stages.length - 1].stage_number)
-    : 1;
-  const clampedStage = Math.min(currentStage, maxStage);
-  const unlockedPlanets = [...unlockedSet].sort((a, b) => a - b);
+  return progress;
+}
 
-  await conn.query(
-    "INSERT INTO campaign_state (id, total_trees, current_stage, unlocked_planets) VALUES (1, ?, ?, ?) ON DUPLICATE KEY UPDATE total_trees = VALUES(total_trees), current_stage = VALUES(current_stage), unlocked_planets = VALUES(unlocked_planets)",
-    [totalTrees, clampedStage, JSON.stringify(unlockedPlanets)]
+function isPositionClear(x, y, rows) {
+  return rows.every(
+    (r) =>
+      Math.abs(x - Number(r.pos_x)) > 370 ||
+      Math.abs(y - Number(r.pos_y)) > 420
   );
-
-  return {
-    totalTrees,
-    currentStage: clampedStage,
-    unlockedPlanets,
-    stages: stages.map((s) => ({
-      stageNumber: Number(s.stage_number),
-      name: s.name,
-      goalTrees: Number(s.goal_trees),
-      unlocksPlanet: Number(s.unlocks_planet),
-      atmosphereTheme: s.atmosphere_theme,
-      rewardLabel: s.reward_label,
-      completed: totalTrees >= Number(s.goal_trees),
-    })),
-  };
 }
 
 /**
- * انتخاب موقعیت جدید غیرتداخلی برای جزیره کاربر جدید روی سیاره
+ * انتخاب موقعیت جدید غیرتداخلی برای جزیره کاربر جدید روی سیاره.
+ * در صورت پر شدن نواحی نزدیک، جستجوی حلقه‌ای/شبکه‌ای سیستماتیک تضمین می‌کند که هیچ دو جزیره‌ای هم‌پوشانی نکنند.
  */
 export async function findIslandPosition(conn, planetId = 1) {
   const [rows] = await conn.query(
@@ -60,19 +110,30 @@ export async function findIslandPosition(conn, planetId = 1) {
 
   if (!rows.length) return { x: 0, y: 60 };
 
-  for (let i = 0; i < 80; i++) {
+  // ۱) تلاش تصادفی نزدیک جزیره‌های موجود با شعاع افزایشی
+  for (let i = 0; i < 100; i++) {
     const angle = Math.random() * Math.PI * 2;
-    const dist = 380 + Math.random() * (140 + i * 10);
+    const dist = 380 + Math.random() * (140 + i * 18);
     const base = rows[Math.floor(Math.random() * rows.length)];
     const x = Math.round(Number(base.pos_x) + Math.cos(angle) * dist);
     const y = Math.round(Number(base.pos_y) + Math.sin(angle) * dist);
-    const clear = rows.every(
-      (r) =>
-        Math.abs(x - Number(r.pos_x)) > 370 ||
-        Math.abs(y - Number(r.pos_y)) > 420
-    );
-    if (clear) return { x, y };
+    if (isPositionClear(x, y, rows)) return { x, y };
   }
 
-  return { x: rows.length * 420, y: 60 };
+  // ۲) فالبک حلقه‌ای قطعی با فاصله تضمین‌شده (بدون خطای rows.length * 420 که هم‌پوشانی ایجاد می‌کرد)
+  const stepX = 440;
+  const stepY = 480;
+  for (let ring = 1; ring <= 500; ring++) {
+    for (let gx = -ring; gx <= ring; gx++) {
+      for (let gy = -ring; gy <= ring; gy++) {
+        if (Math.max(Math.abs(gx), Math.abs(gy)) !== ring) continue;
+        const x = gx * stepX;
+        const y = 60 + gy * stepY;
+        if (isPositionClear(x, y, rows)) return { x, y };
+      }
+    }
+  }
+
+  // در عمل هرگز به اینجا نمی‌رسد (۵۰۰ حلقه = ۱ میلیون خانه خالی)
+  return { x: 0, y: 60 };
 }

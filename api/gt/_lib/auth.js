@@ -1,16 +1,26 @@
-/* global process */
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
 const COOKIE_NAME = "gt_session";
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
+const MIN_SECRET_LENGTH = 16;
 
-function getJwtSecret() {
+/**
+ * دریافت کلید JWT؛ اگر تنظیم نشده باشد یا کوتاه باشد خطا پرتاب می‌کند.
+ * باید قبل از هر تغییر دیتابیس (مانند INSERT کاربر) فراخوانی شود تا تراکنش نیمه‌کاره رخ ندهد.
+ */
+export function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 16) {
+  if (!secret || secret.length < MIN_SECRET_LENGTH) {
     throw new Error("JWT_SECRET_MISSING");
   }
   return secret;
+}
+
+export function isAuthConfigured() {
+  return Boolean(
+    process.env.JWT_SECRET && process.env.JWT_SECRET.length >= MIN_SECRET_LENGTH
+  );
 }
 
 export async function hashPassword(password) {
@@ -23,21 +33,30 @@ export async function verifyPassword(password, hash) {
 
 export function signSessionToken(user) {
   return jwt.sign(
-    { sub: user.id, username: user.username },
+    {
+      sub: user.id,
+      username: user.username,
+      email: user.email || "",
+    },
     getJwtSecret(),
-    { expiresIn: TOKEN_TTL_SECONDS }
+    { algorithm: "HS256", expiresIn: TOKEN_TTL_SECONDS }
   );
 }
 
 export function parseCookies(cookieHeader = "") {
   const out = {};
-  if (!cookieHeader) return out;
+  if (!cookieHeader || typeof cookieHeader !== "string") return out;
   cookieHeader.split(";").forEach((part) => {
     const idx = part.indexOf("=");
     if (idx === -1) return;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    if (!key) return;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
   });
   return out;
 }
@@ -70,14 +89,15 @@ export function clearSessionCookie(res) {
 
 export function getAuthUser(req) {
   try {
-    const cookies = parseCookies(req.headers.cookie || "");
+    const cookies = parseCookies(req?.headers?.cookie || "");
     const token = cookies[COOKIE_NAME];
     if (!token) return null;
-    const payload = jwt.verify(token, getJwtSecret());
-    if (!payload || !payload.sub) return null;
+    const payload = jwt.verify(token, getJwtSecret(), { algorithms: ["HS256"] });
+    if (!payload || !payload.sub || !Number.isInteger(Number(payload.sub))) return null;
     return {
       id: Number(payload.sub),
       username: String(payload.username || ""),
+      email: typeof payload.email === "string" ? payload.email : "",
     };
   } catch {
     return null;
@@ -86,6 +106,8 @@ export function getAuthUser(req) {
 
 export function sanitizeUsername(raw) {
   return String(raw || "")
+    // eslint-disable-next-line no-control-regex -- حذف عمدی کاراکترهای کنترلی برای امنیت ورودی
+    .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .replace(/\s+/g, " ")
     .slice(0, 24);

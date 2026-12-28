@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { projects } from "@/data/projects";
 import ProjectPortalNav from "@/components/features/Work/ProjectPortalNav";
 import ProjectView from "@/components/features/ProjectDetail/ProjectView";
+import { applySeo, resetSeo } from "@/lib/seo";
 
 /**
  * کانتینر اصلی صفحه کیس‌استادی پروژه (Project Detail Page Container).
@@ -38,6 +39,29 @@ export default function ProjectDetail() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [slug]);
+
+  // به‌روزرسانی متادیتای اختصاصی هر پروژه برای سئو و اشتراک‌گذاری در شبکه‌های اجتماعی
+  useEffect(() => {
+    if (currentProject) {
+      applySeo({
+        title: `${currentProject.title} — Case Study | Rok Studio`,
+        description: currentProject.description,
+        path: `/projects/${currentProject.slug}`,
+        image: currentProject.image,
+        ogType: "article",
+        // پروژه‌های نمونه موقت (picsum) در نتایج گوگل ایندکس نشوند تا سئوی سایت آسیب نبیند
+        noindex: Boolean(currentProject.placeholder),
+      });
+    } else {
+      applySeo({
+        title: "Project Not Found — Rok Studio",
+        description: "This case study could not be found.",
+        path: `/projects/${slug || ""}`,
+        noindex: true,
+      });
+    }
+    return () => resetSeo();
+  }, [currentProject, slug]);
 
   // مدیریت ناوبری زوم روی کل صفحه مقصد بر اساس مختصات کلیک
   const handleNavigate = useCallback((targetProject, origin) => {

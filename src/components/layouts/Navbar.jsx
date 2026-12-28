@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AnimatePresence,
   motion,
@@ -14,6 +15,7 @@ const LINKS = [
   { label: "About", href: "#about" },
   { label: "Services", href: "#services" },
   { label: "Contact", href: "#contact" },
+  { label: "Growing Together", to: "/growing-together" },
 ];
 
 const EASE = [0.22, 1, 0.36, 1];
@@ -42,14 +44,12 @@ const line = {
   show: { scaleX: 1, transition: { duration: 1.1, ease: EASE } },
 };
 
-// متن با افکت رول موقع هاور
-function RollLink({ href, label, onClick }) {
-  return (
-    <a
-      href={href}
-      onClick={onClick}
-      className="group relative block h-[1.3em] overflow-hidden text-sm leading-[1.3em] tracking-wide text-white/80"
-    >
+// متن با افکت رول موقع هاور (پشتیبانی از لینک‌های داخلی React Router و لنگرهای صفحه)
+function RollLink({ href, to, label, onClick }) {
+  const className =
+    "group relative block h-[1.3em] overflow-hidden text-sm leading-[1.3em] tracking-wide text-white/80";
+  const inner = (
+    <>
       <span className="block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-full">
         {label}
       </span>
@@ -59,6 +59,19 @@ function RollLink({ href, label, onClick }) {
       >
         {label}
       </span>
+    </>
+  );
+
+  if (to) {
+    return (
+      <Link to={to} onClick={onClick} className={className}>
+        {inner}
+      </Link>
+    );
+  }
+  return (
+    <a href={href} onClick={onClick} className={className}>
+      {inner}
     </a>
   );
 }
@@ -92,6 +105,10 @@ export default function Navbar() {
 
   // هدایت هوشمند به بهترین وضعیت اسکرول هر سکشن (به‌ویژه Selected Work که بعد از اتمام انیمیشن ورود و لود کامل قفل می‌شود)
   const handleNavClick = (e, href) => {
+    if (!href) {
+      setOpen(false);
+      return;
+    }
     e.preventDefault();
     setOpen(false);
 
@@ -167,6 +184,21 @@ export default function Navbar() {
     return () => cancelAnimationFrame(frameId);
   }, [check]);
 
+  // قفل اسکرول پس‌زمینه هنگام باز بودن منوی موبایل و بستن با کلید Escape
+  useEffect(() => {
+    if (!open) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
     <>
       <motion.header
@@ -197,6 +229,7 @@ export default function Navbar() {
                 <motion.div variants={rise}>
                   <RollLink
                     href={l.href}
+                    to={l.to}
                     label={l.label}
                     onClick={(e) => handleNavClick(e, l.href)}
                   />
@@ -220,7 +253,10 @@ export default function Navbar() {
           {/* دکمه‌ی منوی موبایل */}
           <div className="overflow-hidden md:hidden">
             <motion.button
+              type="button"
               variants={rise}
+              aria-expanded={open}
+              aria-controls="mobile-nav-menu"
               onClick={() => setOpen((o) => !o)}
               className="block font-mono text-xs uppercase tracking-[0.25em] text-white"
             >
@@ -241,6 +277,8 @@ export default function Navbar() {
       <AnimatePresence>
         {open && (
           <motion.nav
+            id="mobile-nav-menu"
+            aria-label="Mobile navigation"
             initial={{ clipPath: "inset(0 0 100% 0)" }}
             animate={{ clipPath: "inset(0 0 0% 0)" }}
             exit={{ clipPath: "inset(0 0 100% 0)" }}
@@ -249,21 +287,42 @@ export default function Navbar() {
           >
             {LINKS.map((l, i) => (
               <div key={l.label} className="overflow-hidden">
-                <motion.a
-                  href={l.href}
-                  onClick={(e) => handleNavClick(e, l.href)}
-                  initial={{ y: "115%" }}
-                  animate={{ y: 0 }}
-                  exit={{ y: "115%" }}
-                  transition={{
-                    duration: 0.6,
-                    ease: EASE,
-                    delay: 0.12 + i * 0.06,
-                  }}
-                  className="block text-4xl font-semibold tracking-tight text-white transition-colors duration-200 hover:text-[#67E8F9]"
-                >
-                  {l.label}
-                </motion.a>
+                {l.to ? (
+                  <motion.div
+                    initial={{ y: "115%" }}
+                    animate={{ y: 0 }}
+                    exit={{ y: "115%" }}
+                    transition={{
+                      duration: 0.6,
+                      ease: EASE,
+                      delay: 0.12 + i * 0.06,
+                    }}
+                  >
+                    <Link
+                      to={l.to}
+                      onClick={() => setOpen(false)}
+                      className="block text-4xl font-semibold tracking-tight text-[#67E8F9] transition-colors duration-200 hover:text-white"
+                    >
+                      {l.label}
+                    </Link>
+                  </motion.div>
+                ) : (
+                  <motion.a
+                    href={l.href}
+                    onClick={(e) => handleNavClick(e, l.href)}
+                    initial={{ y: "115%" }}
+                    animate={{ y: 0 }}
+                    exit={{ y: "115%" }}
+                    transition={{
+                      duration: 0.6,
+                      ease: EASE,
+                      delay: 0.12 + i * 0.06,
+                    }}
+                    className="block text-4xl font-semibold tracking-tight text-white transition-colors duration-200 hover:text-[#67E8F9]"
+                  >
+                    {l.label}
+                  </motion.a>
+                )}
               </div>
             ))}
 

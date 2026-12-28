@@ -3,6 +3,10 @@ import { BY_CODE, BY_CHAR } from "./keyboardData";
 import { useKeyboardAudio } from "./useKeyboardAudio";
 import ContactKeyboard from "./ContactKeyboard";
 import ContactForm from "./ContactForm";
+import { toEnglishDigits, sanitizePhoneInput } from "@/lib/digits";
+import { fetchJson } from "@/lib/fetchJson";
+
+const MAX_LENGTHS = { name: 80, phone: 24, message: 3000 };
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const win = (p, a, b) => clamp((p - a) / (b - a));
@@ -52,6 +56,7 @@ export default function Contact() {
   const focusedFieldRef = useRef(null);
   const shiftRef = useRef(false);
   const capsRef = useRef(false);
+  const formStartedAtRef = useRef(0);
 
   const { soundOn, setSoundOn, playKeySound } = useKeyboardAudio();
 
@@ -72,19 +77,27 @@ export default function Contact() {
     };
     const order = ["name", "phone", "message"];
 
+    formStartedAtRef.current = Date.now();
+
     const handleFocus = (n) => {
       focusedFieldRef.current = n;
     };
 
+    // ارجاع ثابت به هندلرهای focus برای جداسازی صحیح در cleanup
+    const focusHandlers = {};
     order.forEach((n) => {
+      focusHandlers[n] = () => handleFocus(n);
       if (F[n]) {
-        F[n].addEventListener("focus", () => handleFocus(n));
+        F[n].addEventListener("focus", focusHandlers[n]);
       }
     });
 
     const handlePhoneInput = () => {
       if (F.phone) {
-        F.phone.value = F.phone.value.replace(/[^0-9+\-() ۰-۹]/g, "");
+        const cleaned = sanitizePhoneInput(F.phone.value);
+        if (cleaned !== F.phone.value) {
+          F.phone.value = cleaned;
+        }
       }
     };
     F.phone?.addEventListener("input", handlePhoneInput);
@@ -185,18 +198,23 @@ export default function Contact() {
       }
       if (k.code === "Backspace") {
         el.value = el.value.slice(0, -1);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
         return;
       }
       let ch = k.code === "Enter" ? "\n" : k.ch;
       if (!ch || ch === "\t") return;
 
+      ch = toEnglishDigits(ch);
       const up = shiftRef.current !== capsRef.current;
       if (/^[a-z]$/.test(ch) && up) ch = ch.toUpperCase();
       else if (shiftRef.current && k.sub) ch = k.sub;
 
       shiftRef.current = false;
       if (f === "phone" && !/^[0-9+\-() ]$/.test(ch)) return;
+      const maxLen = MAX_LENGTHS[f] || 3000;
+      if (el.value.length + ch.length > maxLen) return;
       el.value += ch;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
     };
 
     const handleKbMousedown = (e) => e.preventDefault();
@@ -216,12 +234,26 @@ export default function Contact() {
     const handleFormSubmit = async (e) => {
       e.preventDefault();
       const name = F.name?.value.trim() || "";
-      const phone = F.phone?.value.trim() || "";
+      const phone = sanitizePhoneInput(F.phone?.value.trim() || "").trim();
+      if (F.phone) F.phone.value = phone;
       const message = F.message?.value.trim() || "";
+      const website = form.querySelector("[name=website]")?.value || "";
+      const phoneDigits = phone.replace(/\D/g, "");
 
+      let validationError = "";
       if (!name || !phone || !message) {
+        validationError = "Please fill in all three fields.";
+      } else if (name.length < 2 || name.length > 80) {
+        validationError = "Name must be between 2 and 80 characters.";
+      } else if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+        validationError = "Please enter a valid phone number (7 to 15 digits).";
+      } else if (message.length < 5 || message.length > 3000) {
+        validationError = "Message must be between 5 and 3000 characters.";
+      }
+
+      if (validationError) {
         st.className = "err";
-        st.textContent = "Please fill in all three fields.";
+        st.textContent = validationError;
         return;
       }
       const b = form.querySelector(".send");
@@ -233,28 +265,34 @@ export default function Contact() {
       st.textContent = "";
 
       try {
-        const res = await fetch("/api/contact", {
+        const elapsedMs = formStartedAtRef.current
+          ? Math.max(0, Date.now() - formStartedAtRef.current)
+          : undefined;
+        const data = await fetchJson("/api/contact", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify({ name, phone, message }),
+          body: JSON.stringify({ name, phone, message, website, elapsedMs }),
         });
 
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.ok) {
-          throw new Error(data?.error || "Failed to send message");
+        if (!data?.ok) {
+          throw new Error("Failed to send message");
         }
 
         order.forEach((n) => {
           if (F[n]) F[n].value = "";
         });
+        formStartedAtRef.current = Date.now();
         st.className = "";
         st.textContent = "Sent. We’ll get back to you soon.";
-      } catch {
+      } catch (err) {
         st.className = "err";
-        st.textContent = "Could not send message. Please try again.";
+        st.textContent =
+          err?.message && err.message.length < 140
+            ? err.message
+            : "Could not send message. Please try again.";
       } finally {
         if (b) {
           b.disabled = false;
@@ -307,23 +345,56 @@ export default function Contact() {
     let sp = 0;
     let last = performance.now();
     let rafId = null;
+    let rafRunning = false;
+    let inView = true;
 
     const frame = (now) => {
+      if (!rafRunning) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const r = sec.getBoundingClientRect();
-      const t = clamp(-r.top / (r.height - window.innerHeight));
+      const t = clamp(-r.top / (r.height - window.innerHeight || 1));
       sp += (t - sp) * (1 - Math.exp(-dt / 0.1));
       applyScroll(sp);
       rafId = requestAnimationFrame(frame);
     };
 
-    rafId = requestAnimationFrame(frame);
+    const syncLoopState = () => {
+      const shouldRun = inView && document.visibilityState === "visible";
+      if (shouldRun && !rafRunning) {
+        rafRunning = true;
+        last = performance.now();
+        rafId = requestAnimationFrame(frame);
+      } else if (!shouldRun && rafRunning) {
+        rafRunning = false;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+
+    let observer = null;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          inView = entries[0]?.isIntersecting ?? true;
+          syncLoopState();
+        },
+        { rootMargin: "120px 0px" }
+      );
+      observer.observe(sec);
+    }
+    document.addEventListener("visibilitychange", syncLoopState);
+    syncLoopState();
 
     return () => {
-      if (rafId) cancelAnimationFrame(rafId);
+      rafRunning = false;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (observer) observer.disconnect();
+      document.removeEventListener("visibilitychange", syncLoopState);
+      Object.values(timersRef.current).forEach((id) => clearTimeout(id));
+      timersRef.current = {};
       order.forEach((n) => {
-        F[n]?.removeEventListener("focus", () => handleFocus(n));
+        F[n]?.removeEventListener("focus", focusHandlers[n]);
         F[n]?.removeEventListener("input", clearError);
       });
       F.phone?.removeEventListener("input", handlePhoneInput);

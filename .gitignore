@@ -12,6 +12,15 @@ dist
 dist-ssr
 *.local
 
+# Environment variables & Vercel local config
+.env
+.env.*
+!.env.example
+.vercel
+
+# Temporary scratch files
+scratch/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

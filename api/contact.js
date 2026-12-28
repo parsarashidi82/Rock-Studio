@@ -1,64 +1,116 @@
-/* global process */
 import nodemailer from "nodemailer";
+import { checkRateLimit } from "./gt/_lib/rateLimit.js";
+import { validateContactPayload } from "./gt/_lib/validation.js";
+
+/**
+ * استخر اتصال SMTP کش‌شده روی اینستنس گرم Serverless
+ * تا درخواست‌های متوالی نیاز به باز کردن Handshake جدید TLS/SMTP نداشته باشند.
+ */
+function getTransporter(user, pass) {
+  const key = `${user}:${pass}`;
+  if (
+    globalThis._contactTransporter &&
+    globalThis._contactTransporterKey === key
+  ) {
+    return globalThis._contactTransporter;
+  }
+
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    pool: true,
+    maxConnections: 2,
+    maxMessages: 50,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 12_000,
+    auth: {
+      user,
+      pass: pass.replace(/\s+/g, ""),
+    },
+  });
+
+  globalThis._contactTransporter = transporter;
+  globalThis._contactTransporterKey = key;
+  return transporter;
+}
+
+const escapeHtml = (str) =>
+  str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 
 /**
  * تابع Serverless در Vercel برای ارسال ایمیل فرم تماس از طریق Gmail SMTP.
  * متغیرهای محیطی مورد نیاز در پنل Vercel:
  * - GMAIL_USER
  * - GMAIL_APP_PASSWORD
+ *
+ * حفاظت‌های ضد اسپم:
+ * - محدودیت نرخ درخواست بر اساس IP (حداکثر ۵ ایمیل در ۱۰ دقیقه برای هر IP روی هر اینستنس)
+ * - فیلد مخفی Honeypot (website) که در صورت پر شدن با ۲۰۰ موفقیت کاذب پاسخ داده و ایمیلی ارسال نمی‌شود
+ * - تله زمانی ارسال زیر ۱.۲ ثانیه
+ * - اعتبارسنجی دقیق طول و فرمت فیلدها و پاک‌سازی CRLF در Subject
  */
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const { name, phone, message } = req.body || {};
-
-  if (
-    !name ||
-    !phone ||
-    !message ||
-    typeof name !== "string" ||
-    typeof phone !== "string" ||
-    typeof message !== "string"
-  ) {
-    return res.status(400).json({ error: "Please fill in all three fields." });
+  let body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return res.status(400).json({ error: "Invalid request body." });
+    }
   }
+
+  const validation = validateContactPayload(body);
+
+  // پاسخ موفقیت کاذب به ربات‌هایی که به تله اسپم افتاده‌اند (بدون ارسال ایمیل)
+  if (validation.ok && validation.honeypot) {
+    return res.status(200).json({ ok: true });
+  }
+
+  const rate = checkRateLimit(req, "contact_form", 5, 10 * 60_000);
+  if (!rate.allowed) {
+    res.setHeader("Retry-After", String(rate.retryAfter || 600));
+    return res
+      .status(429)
+      .json({ error: "Too many messages sent. Please try again later." });
+  }
+
+  if (!validation.ok) {
+    return res.status(validation.status || 400).json({ error: validation.error });
+  }
+
+  const { name, phone, message } = validation.value;
 
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
 
   if (!user || !pass) {
-    return res.status(500).json({ error: "Email service is not configured." });
+    console.error("Contact email blocked: GMAIL_USER or GMAIL_APP_PASSWORD is missing.");
+    return res.status(500).json({ error: "Email service is temporarily unavailable." });
   }
 
-  const escapeHtml = (str) =>
-    str
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-
-  const safeName = escapeHtml(name.trim());
-  const safePhone = escapeHtml(phone.trim());
-  const safeMessage = escapeHtml(message.trim()).replace(/\n/g, "<br/>");
+  const safeName = escapeHtml(name);
+  const safePhone = escapeHtml(phone);
+  const safeMessage = escapeHtml(message).replace(/\n/g, "<br/>");
 
   try {
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user,
-        pass: pass.replace(/\s+/g, ""),
-      },
-    });
+    const transporter = getTransporter(user, pass);
 
     await transporter.sendMail({
       from: `"Rok Studio Website" <${user}>`,
       to: user,
-      subject: `پیام جدید از سایت Rok Studio — ${name.trim()}`,
-      text: `نام: ${name.trim()}\nشماره تماس: ${phone.trim()}\n\nپیام:\n${message.trim()}`,
+      subject: `پیام جدید از سایت Rok Studio — ${name}`,
+      text: `نام: ${name}\nشماره تماس: ${phone}\n\nپیام:\n${message}`,
       html: `
         <div dir="rtl" style="font-family: Tahoma, Arial, sans-serif; line-height: 1.8; color: #111; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px;">
           <h2 style="margin: 0 0 16px; color: #050508;">پیام جدید از فرم تماس Rok Studio</h2>
@@ -74,6 +126,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   } catch (err) {
     console.error("Contact email error:", err);
-    return res.status(500).json({ error: "Failed to send email." });
+    return res.status(500).json({ error: "Failed to send email. Please try again." });
   }
 }

@@ -1,50 +1,66 @@
 import { useEffect, useRef } from "react";
 import { drawPixelSprite } from "./worldEngine";
+import { useModalA11y } from "./useModalA11y";
 
 /**
  * پنجره نمایش جزئیات درخت، پیام صاحب درخت، تعداد بازدید و لایک.
+ * - رندر بوم درخت با وضوح Retina (DPR)
+ * - پشتیبانی از Escape، قفل فوکوس و غیرفعال‌سازی دکمه لایک هنگام ارسال درخواست
  */
 export default function TreeInspectorModal({
   tree,
   island,
   isOwner,
   onLike,
+  likeDisabled = false,
   onEdit,
   onClose,
 }) {
   const canvasRef = useRef(null);
+  const dialogRef = useModalA11y(onClose);
+
+  const dpr =
+    typeof window !== "undefined"
+      ? Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+      : 1;
 
   useEffect(() => {
     const k = canvasRef.current;
-    if (!k || !tree?.art) return;
+    if (!k || !Array.isArray(tree?.art)) return;
     const g = k.getContext("2d");
-    g.clearRect(0, 0, k.width, k.height);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, 192, 192);
     g.imageSmoothingEnabled = false;
-    drawPixelSprite(g, tree.art, 0, 0, 192 / Math.sqrt(tree.art.length));
-  }, [tree]);
+    const n = Math.max(1, Math.round(Math.sqrt(tree.art.length)));
+    drawPixelSprite(g, tree.art, 0, 0, 192 / n);
+  }, [tree, dpr]);
 
   if (!tree) return null;
 
-  const plantedLabel = tree.plantedAt
-    ? new Date(tree.plantedAt).toLocaleDateString("en-US", {
-        dateStyle: "medium",
-      })
-    : "Today";
+  let plantedLabel = "Today";
+  if (tree.plantedAt) {
+    const d = new Date(tree.plantedAt);
+    if (!Number.isNaN(d.getTime())) {
+      plantedLabel = d.toLocaleDateString("en-US", { dateStyle: "medium" });
+    }
+  }
 
   return (
     <div className="gt-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="gt-modal"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="gt-inspector-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2>{tree.owner}’s tree</h2>
+        <h2 id="gt-inspector-title">{tree.owner}’s tree</h2>
         <canvas
           ref={canvasRef}
-          width={192}
-          height={192}
-          style={{ margin: "0 auto" }}
+          width={Math.round(192 * dpr)}
+          height={Math.round(192 * dpr)}
+          style={{ width: 192, height: 192, margin: "0 auto" }}
         />
         <div className="gt-muted" style={{ fontSize: 13 }}>
           Planted on {plantedLabel} in {island?.name || "Planet 1"}
@@ -54,7 +70,14 @@ export default function TreeInspectorModal({
           {tree.views ?? 0} views
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="gt-btn" onClick={() => onLike(tree)}>
+          <button
+            type="button"
+            className="gt-btn"
+            onClick={() => onLike(tree)}
+            disabled={likeDisabled}
+            aria-pressed={Boolean(tree.liked)}
+            aria-label={tree.liked ? "Unlike this tree" : "Like this tree"}
+          >
             {tree.liked ? "♥" : "♡"} {tree.likes ?? 0}
           </button>
           {isOwner && (

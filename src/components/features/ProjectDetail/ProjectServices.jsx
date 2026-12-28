@@ -76,11 +76,10 @@ export default function ProjectServices({ project, nextProject, onNextClick }) {
             Next Case Study
           </p>
 
-          <div
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             onClick={() => onNextClick && onNextClick(nextProject)}
-            className="group mt-6 block cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02] p-8 transition-all duration-500 hover:border-[#67E8F9]/50 hover:bg-white/[0.04] md:p-12"
+            className="group mt-6 block w-full cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-left transition-all duration-500 hover:border-[#67E8F9]/50 hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#67E8F9] md:p-12"
           >
             <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
               <div>
@@ -102,7 +101,7 @@ export default function ProjectServices({ project, nextProject, onNextClick }) {
                 </span>
               </div>
             </div>
-          </div>
+          </button>
         </section>
       )}
     </>

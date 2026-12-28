@@ -138,6 +138,29 @@
   border-color: #6e62b4;
 }
 
+.gt-btn:disabled,
+.gt-btn:disabled:hover {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: var(--gt-panel);
+  border-color: var(--gt-line);
+}
+
+.gt-btn-primary:disabled,
+.gt-btn-primary:disabled:hover {
+  background: #5c8f66;
+  border-color: #5c8f66;
+  color: #0b1030;
+}
+
+.gt-btn:focus-visible,
+.gt-planet-pill:focus-visible,
+.gt-zoom button:focus-visible,
+.gt-tool-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .gt-btn-primary {
   background: var(--gt-green);
   border-color: var(--gt-green);
@@ -249,7 +272,30 @@
   border-radius: 8px;
   padding: 4px 10px;
   font-size: 13px;
-  z-index: 60;
+  z-index: 45;
+  max-width: 200px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gt-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 70;
+  max-width: min(92vw, 480px);
+  background: #141238f2;
+  border: 2px solid var(--gt-green);
+  color: var(--gt-text);
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .gt-backdrop {
@@ -407,7 +453,6 @@
 }
 
 @media (max-width: 800px) {
-  .gt-card,
   .gt-slogan {
     display: none;
   }
@@ -420,6 +465,27 @@
     top: auto;
     bottom: calc(76px + env(safe-area-inset-bottom, 0px));
     left: 12px;
+    flex-wrap: wrap;
+    max-width: calc(100vw - 90px);
+  }
+  /* کارت مرحله در موبایل به شکل فشرده بالای دکمه‌های سیاره‌ها نمایش داده می‌شود */
+  .gt-card {
+    bottom: calc(122px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
+    max-width: calc(100vw - 88px);
+    padding: 6px 10px;
+    gap: 8px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+  .gt-card img {
+    height: 24px !important;
+  }
+  .gt-card .gt-muted {
+    display: none;
+  }
+  .gt-toast {
+    bottom: calc(168px + env(safe-area-inset-bottom, 0px));
   }
   .gt-editor-overlay {
     display: flex;

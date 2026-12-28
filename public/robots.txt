@@ -3,6 +3,7 @@
 
 User-agent: *
 Allow: /
+Disallow: /api/
 
 # نقشه سایت برای ربات‌های موتورهای جستجو (گوگل، بینگ و...)
 Sitemap: https://rock-studio-mu.vercel.app/sitemap.xml
