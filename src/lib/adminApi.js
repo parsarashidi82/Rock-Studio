@@ -48,6 +48,7 @@ async function requestJson(path, { method = "GET", body } = {}) {
     err.status = res.status;
     err.code = data?.code || null;
     err.errors = data?.errors && typeof data.errors === "object" ? data.errors : null;
+    err.data = data;
     throw err;
   }
 
@@ -88,6 +89,18 @@ export const adminApi = {
       method: "POST",
       body: {},
     }),
+  listMedia: ({ fresh = false } = {}) =>
+    requestJson(fresh ? "/api/admin/media?fresh=1" : "/api/admin/media"),
+  deleteMedia: async (payload) => {
+    try {
+      return await requestJson("/api/admin/media", { method: "DELETE", body: payload });
+    } catch (err) {
+      if (err?.status === 400 && /invalid request body/i.test(err.message || "")) {
+        return requestJson("/api/admin/media", { method: "POST", body: payload });
+      }
+      throw err;
+    }
+  },
 };
 
 const IMAGE_MIME = new Set([

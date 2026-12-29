@@ -3,6 +3,7 @@ import { projects as staticProjects } from "@/data/projects";
 import { previewMediaUrl } from "@/lib/projectsRuntime";
 import { uploadProjectFile } from "@/lib/adminApi";
 import { ui } from "./styles";
+import { MediaPickerModal } from "./MediaLibrary";
 
 function ImagePreview({ src, alt }) {
   const [failed, setFailed] = useState(false);
@@ -69,6 +70,7 @@ export default function MediaField({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   const localForSlug = staticProjects.find((p) => p.slug === slug);
   const hasBuiltin =
@@ -194,6 +196,18 @@ export default function MediaField({
                   ? "Upload Video"
                   : "Upload Image"}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUploadError("");
+                setLibraryOpen(true);
+              }}
+              disabled={uploading}
+              title="Pick a file already uploaded to your Media Library (avoids duplicate uploads and saves storage)"
+              className={ui.smallBtn}
+            >
+              Choose from Library
+            </button>
             <span className="text-[11px] leading-snug text-white/40">
               {kind === "video"
                 ? "MP4, WebM, MOV · max 200 MB"
@@ -229,6 +243,23 @@ export default function MediaField({
       {error && <p className={ui.errorText}>{error}</p>}
       {uploadError && <p className={ui.errorText}>{uploadError}</p>}
       {hint && !error && <p className="mt-1.5 text-xs leading-relaxed text-white/40">{hint}</p>}
+
+      {libraryOpen && (
+        <MediaPickerModal
+          kind={kind}
+          blobConfigured={blobConfigured}
+          onSelect={(url) => {
+            onChange(url);
+            setLibraryOpen(false);
+            setUploadError("");
+          }}
+          onClose={() => setLibraryOpen(false)}
+          onAuthExpired={onAuthExpired}
+          onNotify={(n) => {
+            if (n?.type && n.type !== "success" && n.text) setUploadError(n.text);
+          }}
+        />
+      )}
     </div>
   );
 }

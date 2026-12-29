@@ -5,7 +5,7 @@
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
 - **پنل مدیریت پورتفولیو (مخفی از نوبار، `noindex`):** <https://rock-studio-mu.vercel.app/admin>
-- **نسخه فعلی:** `0.18.1`
+- **نسخه فعلی:** `0.18.2`
 
 ---
 
@@ -59,7 +59,7 @@ copy .env.example .env.local
 | `ADMIN_USERNAME` | برای پنل مدیر `/admin` | نام کاربری مدیر پورتفولیو (کاملاً جدا از کاربران کمپین) |
 | `ADMIN_PASSWORD_HASH` | برای پنل مدیر `/admin` | **هش bcrypt** رمز عبور مدیر (رمز متن‌باز را هرگز در env قرار ندهید) |
 | `ADMIN_JWT_SECRET` | اختیاری | کلید امضای جداگانه توکن مدیر (حداقل ۳۲ کاراکتر). اگر تنظیم نشود، سیستم با HMAC-SHA256 و domain separator اختصاصی از `JWT_SECRET` کلید مجزا مشتق می‌کند |
-| `BLOB_READ_WRITE_TOKEN` | برای آپلود مستقیم فایل در `/admin` | هنگام اتصال Vercel Blob به پروژه خودکار ساخته می‌شود. بدون آن پنل کار می‌کند و می‌توان لینک `https://` تصویر/ویدیو چسباند، اما دکمه آپلود فایل غیرفعال است |
+| `BLOB_READ_WRITE_TOKEN` | برای آپلود فایل و Media Library در `/admin` | هنگام اتصال Vercel Blob به پروژه خودکار ساخته می‌شود. بدون آن پنل کار می‌کند و می‌توان لینک `https://` تصویر/ویدیو چسباند، اما آپلود فایل و تب Media Library غیرفعال می‌شوند |
 
 برای ساخت یک `JWT_SECRET` یا `ADMIN_JWT_SECRET` امن ۶۴ کاراکتری در PowerShell یا ترمینال:
 
@@ -83,12 +83,24 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 پنل مدیر به صاحب سایت امکان می‌دهد **بدون تغییر کد** پروژه‌های پورتفولیو را اضافه، ویرایش (تصویر، ویدیو، عنوان، متن، دسته‌بندی، خدمات، تگ‌ها و سایر فیلدها)، حذف، منتشر/پنهان و جابه‌جا (تغییر ترتیب) کند:
 
 1. متغیرهای `ADMIN_USERNAME` و `ADMIN_PASSWORD_HASH` (و در صورت تمایل `ADMIN_JWT_SECRET`) را در **Vercel → Settings → Environment Variables** برای `Production` بسازید.
-2. برای آپلود مستقیم تصویر و ویدیو از داخل پنل، در **Vercel Dashboard → Storage → Create Database / Blob** یک **Blob Store** بسازید و آن را به پروژه متصل (Connect to Project) کنید تا متغیر `BLOB_READ_WRITE_TOKEN` به پروژه اضافه شود. (جایگزین بدون نیاز به Blob: چسباندن هر آدرس تصویر یا ویدیوی `https://` در فیلدهای مدیا.)
+2. برای آپلود مستقیم تصویر و ویدیو و استفاده از Media Library از داخل پنل، در **Vercel Dashboard → Storage → Create Database / Blob** یک **Blob Store** با نوع **Public** بسازید. در مرحله اتصال به پروژه (Connect to Project) حتماً گزینه **«Add a read-write token env var to this connection»** را تیک بزنید تا متغیر `BLOB_READ_WRITE_TOKEN` ساخته شود. (جایگزین بدون نیاز به Blob: چسباندن هر آدرس تصویر یا ویدیوی `https://` در فیلدهای مدیا.)
 3. یک **Redeploy** از آخرین Deployment در Vercel انجام دهید تا متغیرهای جدید اعمال شوند.
 4. وارد آدرس `https://rock-studio-mu.vercel.app/admin` شوید و لاگین کنید:
    - جداول `portfolio_projects`، `portfolio_meta` و `admin_login_attempts` در همان دیتابیس TiDB/MySQL فعلی (`MYSQL_*`) به صورت خودکار با `CREATE TABLE IF NOT EXISTS` ساخته می‌شوند (در صورت محدودیت مجوز DDL، متن `database/schema.sql` را یک بار در TiDB SQL Editor اجرا کنید).
    - در **اولین ورود موفق / اولین بارگذاری لیست مدیر**، ۱۴ پروژه پیش‌فرض (۱۰ پروژه واقعی فعلی + ۴ پروژه نمونه `placeholder`) **فقط یک بار** در دیتابیس سید می‌شوند. حذف دستی پروژه‌ها هرگز باعث بازگشت خودکار آن‌ها نمی‌شود؛ فقط دکمه **Restore Defaults** اسلاگ‌های غایب را برمی‌گرداند (بدون بازنویسی پروژه‌های ویرایش‌شده).
    - پروژه‌های داخلی فعلی با توکن `builtin:<slug>` به تصاویر و ویدیوهای داخل باندل سایت ارجاع داده می‌شوند؛ یعنی سید اولیه حتی بدون آپلود Blob هم دقیقاً همان ظاهر فعلی سایت را حفظ می‌کند.
+
+**کتابخانه مدیا (Media Library — نسخه `0.18.2`):**
+- در پنل `/admin` تب **Media** فهرست همه فایل‌های آپلودشده در استور Vercel Blob را همراه با پیش‌نمایش تصویر/ویدیو، حجم، تاریخ آپلود، نوار مصرف فضا (نسبت به مرجع ۱ گیگابایت پلن Hobby) و وضعیت استفاده نشان می‌دهد.
+- وضعیت استفاده با مقایسه URL فایل در **همه پروژه‌ها (حتی پروژه‌های پنهان)** و در تمام فیلدهای `image`، `fullImage`، `scrollImage`، `video` و `externalUrl` محاسبه می‌شود (با نرمال‌سازی URL و حذف query/hash). فایل‌های استفاده‌شده برچسب **In Use** به همراه نام پروژه و فیلد مصرف‌کننده دارند و با کلیک روی نام پروژه ویرایشگر همان پروژه باز می‌شود.
+- در فیلدهای مدیا دکمه **Choose from Library** یک انتخابگر داخلی باز می‌کند تا بدون آپلود دوباره و بدون از دست رفتن اطلاعات ذخیره‌نشده فرم، فایل قبلاً آپلودشده انتخاب شود.
+- **ایمنی پاک‌سازی فایل‌ها:**
+  - ویرایش یا حذف یک پروژه **هرگز به‌صورت خودکار فایل‌های Blob را پاک نمی‌کند** (تا اگر همان فایل در پروژه دیگری هم استفاده می‌شود خراب نشود). فایل‌های اضافی را می‌توانید از Media Library پاک کنید.
+  - حذف تکی یا گروهی فایل‌های **In Use** بدون تیک تأیید صریح ریسک انجام نمی‌شود؛ سرور دقیقاً قبل از حذف دوباره دیتابیس را بررسی می‌کند و اگر فایلی در حال استفاده باشد کل درخواست را با `409 MEDIA_IN_USE` متوقف می‌کند (حتی فایل‌های غیرمصرفیِ همان لیست هم حذف نمی‌شوند).
+  - دکمه **Delete Unused** فقط فایل‌های تصویر/ویدیویی را حذف می‌کند که در هیچ پروژه‌ای (منتشر یا پنهان) استفاده نشده‌اند؛ فایل‌های غیررسانه‌ای (مثل `.zip`) و فایل‌های دارای وضعیت نامشخص هرگز حذف نمی‌شوند.
+  - اگر دیتابیس در دسترس نباشد یا خواندن پروژه‌ها خطا بدهد، وضعیت همه فایل‌ها **Unknown** می‌شود و پاک‌سازی خودکار با `409 USAGE_UNKNOWN` کاملاً قفل است. (فقط نبود جدول `portfolio_projects` به معنای خالی بودن جدول پروژه‌ها و ایمن بودن پاک‌سازی تلقی می‌شود.)
+  - حذف فقط برای URLهای متعلق به استور Blob همین پروژه (`isOwnedBlobUrl`) مجاز است؛ در هر دسته حداکثر ۱۰۰ URL به `del` داده می‌شود، حذف تکی/گروهی در هر درخواست حداکثر ۱۰۰ فایل و پاک‌سازی Unused حداکثر ۳۰۰ فایل (با گزارش `remainingUnusedCount` برای ادامه) است. در صورت Rate Limit سرویس Blob عملیات بلافاصله متوقف می‌شود و `Retry-After` برگردانده می‌شود.
+  - برای صرفه‌جویی در سهمیه ۲٬۰۰۰ عملیات پیشرفته (List) ماهانه پلن Hobby، فهرست Blob به مدت ۱۵ ثانیه در حافظه اینستنس کش می‌شود (حداکثر ۵ صفحه ۱۰۰۰ تایی در هر اسکن)؛ دکمه **Refresh** با `?fresh=1` کش را دور می‌زند و پیش از هر حذف نیز فهرست تازه خوانده می‌شود.
 
 **پایداری سایت عمومی در برابر قطع دیتابیس:** سایت عمومی در اولین فریم پروژه‌های استاتیک داخل باندل (`src/data/projects.js`) را نشان می‌دهد و سپس `/api/projects` را می‌خواند. اگر دیتابیس یا جدول در دسترس نباشد، `/api/projects` پاسخ `503` می‌دهد و سایت بدون هیچ خطا یا صفحه خالی با همان داده استاتیک ادامه می‌دهد. آدرس `/sitemap.xml` نیز به صورت پویا (`api/sitemap.js`) تولید می‌شود و فقط پروژه‌های منتشر و غیر-placeholder را شامل می‌شود.
 
@@ -110,8 +122,8 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 │   ├── projects.js               # GET /api/projects — لیست عمومی پروژه‌های منتشرشده (فقط خواندنی)
 │   ├── sitemap.js                # GET /sitemap.xml — سایت‌مپ پویا بر اساس پروژه‌های منتشر و غیر-placeholder
 │   ├── admin.js                  # تابع واحد روتر /api/admin/* (همه مسیرهای مدیر در یک تابع Serverless؛ سازگار با سقف ۱۲ تابع پلن Hobby)
-│   ├── admin/_lib/               # ماژول‌های داخلی مدیر (auth, http, validation, portfolioDb, loginGuard, seedProjects — تابع جدا نیستند)
-│   │   └── handlers/             # هندلرهای login, logout, me, projects, projectById, reorder, restore, upload
+│   ├── admin/_lib/               # ماژول‌های داخلی مدیر (auth, http, validation, portfolioDb, mediaLibrary, loginGuard, seedProjects — تابع جدا نیستند)
+│   │   └── handlers/             # هندلرهای login, logout, me, projects, projectById, reorder, restore, upload, media
 │   └── gt/                       # APIهای کمپین Growing Together
 │       ├── _lib/                 # منطق خالص و ماژول‌های مشترک (auth, db, campaign, pixelArt, rateLimit, validation, views, contactGuard)
 │       ├── auth/                 # register, login, logout, me
@@ -122,7 +134,7 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 │   └── schema.sql                # اسکیمای جداول TiDB / MySQL (شامل جداول کمپین و پنل مدیر)
 ├── public/                       # فایل‌های استاتیک (favicon، robots.txt با Disallow: /admin، og-image.png)
 ├── src/
-│   ├── components/               # common, layouts, ui, admin/ (فرم، لیست، آپلود، مودال) و features/...
+│   ├── components/               # common, layouts, ui, admin/ (فرم، لیست، آپلود، MediaLibrary، مودال) و features/...
 │   ├── data/                     # داده متمرکز پروژه‌ها (fallback استاتیک) و بنیان‌گذاران
 │   ├── hooks/                    # useMobile, useProjects (لایه ری‌اکتیو داده زنده + fallback)
 │   ├── lib/                      # constants, seo, fetchJson, projectsStore, projectsRuntime, adminApi, preloadImages
@@ -143,7 +155,7 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 | `npm run dev` | اجرای Vite (فقط فرانت‌اند) |
 | `npx vercel dev` | اجرای هم‌زمان فرانت‌اند و توابع `/api` به‌صورت محلی |
 | `npm run lint` | بررسی ESLint روی کدهای مرورگر، سرور و تست‌ها (بدون خطا و هشدار) |
-| `npm test` | اجرای ۷۰ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
+| `npm test` | اجرای ۸۰ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
 | `npm run build` | بیلد پروداکشن فرانت‌اند در پوشه `dist/` |
 | `npm run check` | اجرای کامل و پشت‌سرهم `lint` + `test` + `build` (پیش از هر کامیت اجرا شود) |
 | `npm run preview` | مشاهده محلی بیلد نهایی |

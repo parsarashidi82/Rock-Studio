@@ -7,6 +7,7 @@ import projectByIdHandler from "./admin/_lib/handlers/projectById.js";
 import reorderHandler from "./admin/_lib/handlers/reorder.js";
 import restoreHandler from "./admin/_lib/handlers/restore.js";
 import uploadHandler from "./admin/_lib/handlers/upload.js";
+import mediaHandler from "./admin/_lib/handlers/media.js";
 
 /**
  * Single Serverless entry point for all /api/admin/* endpoints.
@@ -29,6 +30,7 @@ const STATIC_ROUTES = new Map([
   ["reorder", reorderHandler],
   ["restore", restoreHandler],
   ["upload", uploadHandler],
+  ["media", mediaHandler],
 ]);
 
 function extractSubpath(req) {

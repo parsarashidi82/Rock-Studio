@@ -1,6 +1,6 @@
 # 🏛️ راهنمای جامع معماری نرم‌افزار و توسعه استودیو رُک (Rok Studio Architecture Guide)
 
-> **نسخه معماری:** `0.18.1`  
+> **نسخه معماری:** `0.18.2`  
 > **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (Node 24), TiDB Cloud / MySQL, Vercel Blob  
 > **پالت اختصاصی:** مشکی سایبری عمیق (`#050508`) و فیروزه‌ای الکتریک نئونی (`#67E8F9`)
 
@@ -17,8 +17,8 @@ Rock-Studio/
 │   ├── projects.js               # GET /api/projects — فهرست عمومی پروژه‌های منتشر (بدون DDL/سید)
 │   ├── sitemap.js                # GET /sitemap.xml — سایت‌مپ XML پویا با fallback امن
 │   ├── admin.js                  # تابع واحد روتر /api/admin/* (تمام آدرس‌های مدیر در یک Serverless Function)
-│   ├── admin/_lib/               # کد داخلی مدیر — پوشه‌های `_lib` توسط Vercel تابع محسوب نمی‌شوند (auth, http, portfolioDb, ...)
-│   │   └── handlers/             # login.js, logout.js, me.js, projects.js, projectById.js, reorder.js, restore.js, upload.js
+│   ├── admin/_lib/               # کد داخلی مدیر — پوشه‌های `_lib` توسط Vercel تابع محسوب نمی‌شوند (auth, http, portfolioDb, mediaLibrary, ...)
+│   │   └── handlers/             # login.js, logout.js, me.js, projects.js, projectById.js, reorder.js, restore.js, upload.js, media.js
 │   └── gt/                       # APIهای کمپین Growing Together
 │       ├── _lib/                 # auth.js, campaign.js, db.js, pixelArt.js, rateLimit.js, validation.js, views.js, contactGuard.js
 │       ├── auth/                 # register.js, login.js, logout.js, me.js
@@ -47,7 +47,7 @@ Rock-Studio/
 │   │       ├── Contact/          # کیبورد مکانیکی سه‌بعدی، سنتز صدا با Web Audio و فرم پیام
 │   │       ├── ProjectDetail/    # اجزای کیس‌استادی (Header, Hero, Media, Services, View)
 │   │       └── GrowingTogether/  # کمپین تعاملی: موتور Canvas، ادیتور پیکسلی، مودال‌ها و هوک دسترس‌پذیری
-│   │   └── admin/                # رابط پنل مدیر هم‌سبک سایت (#050508 + #67E8F9): ProjectForm, ProjectList, MediaField, LoginPanel, ConfirmModal, styles
+│   │   └── admin/                # رابط پنل مدیر هم‌سبک سایت (#050508 + #67E8F9): ProjectForm, ProjectList, MediaField, MediaLibrary, LoginPanel, ConfirmModal, styles
 │   │
 │   ├── data/                     # منابع متمرکز داده و اطلاعات متنی سایت
 │   │   ├── projects.js           # لیست پروژه‌ها و متادیتای بنتو گرید (نقش فالبک استاتیک هنگام اختلال API دیتابیس)
@@ -63,7 +63,7 @@ Rock-Studio/
 │   │   ├── preloadImages.js      # پیش‌بارگذاری هوشمند تصاویر کاور (غیرفعال در /admin و /growing-together)
 │   │   ├── projectsRuntime.js    # توابع خالص: resolveBuiltinProjects (توکن builtin:)، previewMediaUrl، slugifyTitle، projectToApiPayload
 │   │   ├── projectsStore.js      # استور خارجی پروژه‌ها (useSyncExternalStore، کش sessionStorage ۶۰ ثانیه‌ای، fallback به استاتیک در خطا)
-│   │   ├── adminApi.js           # کلاینت fetch پنل مدیر (همراه با X-Requested-With) و uploadProjectFile (آپلود مستقیم Vercel Blob)
+│   │   ├── adminApi.js           # کلاینت fetch پنل مدیر (همراه با X-Requested-With)، listMedia/deleteMedia و uploadProjectFile (آپلود مستقیم Vercel Blob)
 │   │   └── utils.js              # ابزارهای کمکی ادغام کلاس‌های تیل‌ویند (cn)
 │   │
 │   ├── pages/                    # صفحات اصلی روتینگ برنامه
@@ -212,6 +212,7 @@ flowchart TD
 | `POST /api/admin/reorder` | تغییر ترتیب نمایش پروژه‌ها | دریافت `{ orderedIds: [...] }` یکتا و عدد صحیح مثبت (۱ تا ۵۰۰ آیتم)؛ اعمال `sort_order = index * 10` در یک تراکنش اتمیک (`beginTransaction`/`commit`/`rollback`) |
 | `POST /api/admin/restore` | بازیابی پروژه‌های پیش‌فرض حذف‌شده | فقط `INSERT IGNORE` برای اسلاگ‌های غایب؛ هیچ پروژه موجود یا ویرایش‌شده‌ای بازنویسی نمی‌شود؛ خروجی `{ ok, inserted, projects }` |
 | `POST /api/admin/upload` | صدور توکن آپلود مستقیم به Vercel Blob | نیازمند لاگین مدیر و `BLOB_READ_WRITE_TOKEN` (`503` با کد `BLOB_NOT_CONFIGURED` در نبود آن)؛ در `onBeforeGenerateToken` بررسی مجدد نشست + اعتبارسنجی نام مسیر (`..`، `/` ابتدایی و کاراکتر کنترلی ممنوع) + فقط فرمت‌های JPG/JPEG/PNG/WebP/AVIF/GIF (سقف ۱۰MB) و MP4/WebM/MOV (سقف ۲۰۰MB) با `addRandomSuffix: true`؛ SVG و فایل‌های اجرایی رد می‌شوند (`400`) |
+| `GET` / `DELETE` (یا `POST`) `/api/admin/media` | فهرست فایل‌های استور Blob همراه با تطبیق استفاده در پروژه‌ها (`GET`) و حذف امن تکی/گروهی (`{ urls, allowInUse }`) یا پاک‌سازی بلااستفاده‌ها (`{ mode: "unused" }`) | نیازمند نشست `rok_admin` + CSRF و هدرهای `no-store, private` و `X-Robots-Tag: noindex, nofollow`؛ اجرا روی همان تابع واحد `api/admin.js` (تعداد توابع همچنان ۱۱). خواندن فهرست حداکثر ۵ صفحه × ۱۰۰۰ آیتم با کش حافظه‌ای ۱۵ ثانیه‌ای (`?fresh=1` کش را دور می‌زند). تطبیق استفاده روی همه پروژه‌ها شامل پنهان‌ها و فیلدهای `image, fullImage, scrollImage, video, externalUrl` با حذف query/hash؛ خطای `ER_NO_SUCH_TABLE` یعنی جدول خالی (`usageKnown: true`) اما نبود تنظیمات DB یا خطای اتصال `usageKnown: false` می‌دهد. در حالت حذف URL مشخص، عدم تعلق به همان استور (`isOwnedBlobUrl`) `400`، سقف ۱۰۰ URL، در حال استفاده بودن بدون `allowInUse: true` یا وضعیت نامشخص استفاده `409` (`MEDIA_IN_USE` / `USAGE_UNKNOWN`) بدون حذف هیچ فایلی. در حالت `mode: "unused"` وضعیت نامشخص استفاده `409 USAGE_UNKNOWN`، فهرست تازه از Blob خوانده می‌شود و فقط تصاویر/ویدیوهای دارای `reclaimable: true` تا سقف ۳۰۰ فایل در هر درخواست حذف می‌شوند (`remainingUnusedCount` برمی‌گردد). حذف‌ها در دسته‌های حداکثر ۱۰۰ تایی `del` اجرا می‌شوند و در صورت Rate Limit بلافاصله متوقف شده و `Retry-After` برمی‌گردانند (`429 BLOB_RATE_LIMITED` در خطای list) |
 
 **مدیریت اتصال دیتابیس (`api/gt/_lib/db.js`):**
 - اتصال از نوع Pool کش‌شده روی `globalThis` برای استفاده مجدد در اینستنس‌های گرم Serverless استفاده می‌کند.
@@ -230,7 +231,7 @@ flowchart TD
 - **محدودیت ۱۲ تابع Serverless در پلن Hobby (بسیار مهم هنگام افزودن API جدید):** پروژه‌های بدون فریمورک (غیر Next.js/SvelteKit) در پلن Hobby Vercel حداکثر **۱۲ تابع Serverless** به ازای هر Deployment می‌توانند داشته باشند. در نسخه `0.18.0` وجود ۱۰ فایل جدید زیر `api/` تعداد توابع را به ۱۸ رساند و بیلد Vercel متوقف شد؛ در `0.18.1` همه مسیرهای `/api/admin/*` به یک تابع واحد (`api/admin.js`) منتقل شدند و هندلرها به `api/admin/_lib/handlers/` رفتند (پوشه‌های `_lib` در شمارش توابع حساب نمی‌شوند). تعداد کل توابع فعلی پروژه **۱۱ عدد** است: `contact`, `projects`, `sitemap`, `admin` و ۷ تابع کمپین GT. تست خودکار در `admin.test.mjs` تعداد فایل‌های تابع در `api/` را همیشه ≤ ۱۲ بررسی می‌کند تا این خطای بیلد هرگز تکرار نشود. روتر `admin.js` زیرمسیر را از `req.query.__path` (ست‌شده توسط rewrite) یا `req.url` می‌خواند، برای `projects/:id` شناسه را در `req.query.id` قرار می‌دهد، مسیرهای ناشناس/حاوی `..` یا `//` یا کاراکترهای خطرناک را با `404` و هدرهای `no-store` و `X-Robots-Tag: noindex, nofollow` پاسخ می‌دهد، و هیچ مسیر `/api/admin/*` به `index.html` (SPA) سقوط نمی‌کند.
 - **دوربین کمپین (`worldEngine.js`):** کلیک روی زمین جزیره (`focusIslandView`)، دکمه Explore (`focusIsland`) و دکمه خانه (`focusUserIsland`) همگی از یک تابع مشترک `focusIslandView(isl)` با سطح زوم `min(1.2, width / 420)` و مرکزیت `y - 60` استفاده می‌کنند تا بزرگ‌نمایی همه مسیرها یکسان باشد؛ فقط وقتی کاربر جزیره‌ای ندارد، دکمه خانه به نمای کلی (`homeZoom()`) برمی‌گردد.
 
-### ۳.۸. پنل مدیریت پورتفولیو و لایه داده زنده پروژه‌ها (`0.18.0` / روتر یکپارچه از `0.18.1`)
+### ۳.۸. پنل مدیریت پورتفولیو و لایه داده زنده پروژه‌ها (`0.18.0` / روتر یکپارچه از `0.18.1` / Media Library از `0.18.2`)
 
 این زیرسیستم به مدیر اجازه می‌دهد بدون دستکاری کد و بدون نیاز به Deploy جدید، پروژه‌ها را مدیریت کند؛ در عین حال در هر شرایطی پایداری سایت عمومی حفظ می‌شود:
 
@@ -253,7 +254,11 @@ flowchart TD
 - **رابط کاربری پنل (`src/components/admin/` و `src/pages/Admin.jsx`):**
   - کاملاً هم‌سبک سایت (`#050508`/`#0a0a10` و فیروزه‌ای `#67E8F9`، فونت‌های موجود و انیمیشن‌های ملایم Framer Motion، متن‌ها و رابط به زبان انگلیسی) و بدون لود هیچ تصویر یا اسکریپت خارجی غیرضروری.
   - `ProjectForm.jsx` تمام فیلدها (از جمله تصویر کاور، تصویر کامل، تصویر اسکرول دیوار، ویدیو، بازه هاور `hoverClip`، کارفرما، سال، دسته‌بندی، خدمات، تگ‌ها، لینک بیرونی، `placeholder` و `published`) را با اعتبارسنجی کلاینت + نمایش خطاهای فیلدی سرور و ساخت خودکار slug پشتیبانی می‌کند.
-  - `MediaField.jsx` امکان آپلود فایل با نوار درصد پیشرفت (`upload()` از `@vercel/blob/client` با اتصال به `/api/admin/upload`)، چسباندن آدرس `https://`، و بازگردانی به است دارای `builtin:<slug>` را دارد. اگر `features.blobConfigured` مقدار `false` باشد، دکمه آپلود غیرفعال شده و پیام راهنمای اتصال Blob نمایش داده می‌شود.
+  - `MediaField.jsx` امکان آپلود فایل با نوار درصد پیشرفت (`upload()` از `@vercel/blob/client` با اتصال به `/api/admin/upload`)، چسباندن آدرس `https://`، انتخاب فایل قبلاً آپلودشده از **Choose from Library** (مودال `MediaPickerModal` با Portal به `document.body` تا فرم `ProjectForm` و داده‌های ذخیره‌نشده‌اش سالم بمانند)، و بازگردانی به است دارای `builtin:<slug>` را دارد. اگر `features.blobConfigured` مقدار `false` باشد، دکمه آپلود و انتخاب از کتابخانه غیرفعال شده و پیام راهنمای اتصال Blob نمایش داده می‌شود.
+- **کتابخانه مدیا (`MediaLibrary.jsx` + `mediaLibrary.js` + `handlers/media.js` — نسخه `0.18.2`):**
+  - تب **Media** در `Admin.jsx` (ناوبری با تأیید خروج از فرم Dirty) فهرست کامل استور Blob را از `/api/admin/media` می‌خواند و نوار حجم کل نسبت به مرجع ۱ GiB، کارت‌های آماری، فیلترهای `All / Unused / In Use / Images / Videos`، جستجو در نام فایل یا نام پروژه، پیش‌نمایش تصویر/پخش ویدیو، کپی URL و باز کردن مستقیم فایل را نمایش می‌دهد. کلیک روی چیپ پروژه در برچسب `In Use` (حتی پروژه‌های پنهان با برچسب `(hidden)`) ویرایشگر همان پروژه را باز می‌کند.
+  - حذف از طریق `ConfirmModal` (با چک‌باکس تأیید اضافه برای فایل‌های `In Use` یا وضعیت نامشخص) انجام می‌شود. کلاینت `deleteMedia` ابتدا `DELETE` و در صورت عدم پارس بدنه (`400 Invalid request body`) به‌صورت خودکار همان بار را با `POST` ارسال می‌کند (هر دو روی همان هندلر با همان گارد نشست و CSRF مجاز هستند).
+  - منطق خالص و تست‌پذیر در `api/admin/_lib/mediaLibrary.js` قرار دارد (`getBlobKind` بر پایه پسوند چون `list()` در `@vercel/blob` فیلد `contentType` ندارد، `normalizeMediaUrl` برای تطبیق بدون query/hash، `isOwnedBlobUrl` برای محدود کردن حذف به همان `<storeId>` استخراج‌شده از `BLOB_READ_WRITE_TOKEN`، `buildUsageIndex`، `annotateBlobs`، `summarizeMediaItems`، `fetchStoreInventory`، `readProjectUsageContext` و `deleteUrlBatches`). SDK Blob برای تست‌های بدون شبکه از طریق `globalThis._rokBlobSdk` قابل جایگزینی است.
 
 ---
 
@@ -352,6 +357,6 @@ npm run preview
 - `contact.test.mjs`: تبدیل ارقام فارسی و عربی، حذف CRLF از نام، Honeypot و تله زمانی، و اجرای واقعی هندلر `api/contact.js` با اطمینان کامل از عدم ارسال ایمیل (در تست‌ها متغیرهای `GMAIL_*` همیشه حذف می‌شوند و هیچ اتصال SMTP برقرار نمی‌شود).
 - `handlers.test.mjs`: تست هندلرهای واقعی API با `req`/`res` ماک (بدون شبکه و بدون اتصال دیتابیس واقعی) برای کدهای وضعیت `405`, `503`, `400`, `401` (از جمله `401` برای `view` بدون ورود)، هدرهای `Cache-Control`, کوکی خروج و رد `planet` غیرمجاز.
 - `views.test.mjs`: تست منطق و هندلر بازدید یکتا با Pool/Connection ساختگی در حافظه (بدون هیچ اتصال شبکه‌ای): ثبت دقیقاً یک بار برای هر کاربر حتی با کلیک پیاپی و درخواست‌های هم‌زمان، عدم شمارش صاحب درخت و ناشناس‌ها، `commit`/`rollback`/`release` صحیح تراکنش، کش ساخت جدول و عدم افزایش کورکورانه شمارنده در صورت نبود مجوز `CREATE TABLE`.
-- `admin.test.mjs` (۲۱ تست): اعتبارسنجی کامل ورودی‌های پروژه و URLهای مدیا (رد `javascript:`، `data:`، `http:`، `//` و credential URLها)، جداسازی کامل JWT/کوکی مدیر از `gt_session`، قفل ورود در حافظه و دیتابیس ساختگی، چرخه حیات کامل CRUD/سید یک‌باره/پنهان‌سازی/بازچینی تراکنشی/حذف و Restore (بدون بازنویسی ویرایش‌های مدیر) با Pool ساختگی در حافظه، امنیت صدور توکن آپلود Blob و اعتبارسنجی فرمت/مسیر، فالبک `503 no-store` مسیر عمومی `/api/projects`، سایت‌مپ پویا و تطابق DDLهای `schema.sql` با کد و پیکربندی `vercel.json` و `robots.txt` و توابع خالص `projectsRuntime.js`.
+- `admin.test.mjs` (۳۱ تست): اعتبارسنجی کامل ورودی‌های پروژه و URLهای مدیا (رد `javascript:`، `data:`، `http:`، `//` و credential URLها)، جداسازی کامل JWT/کوکی مدیر از `gt_session`، قفل ورود در حافظه و دیتابیس ساختگی، چرخه حیات کامل CRUD/سید یک‌باره/پنهان‌سازی/بازچینی تراکنشی/حذف و Restore (بدون بازنویسی ویرایش‌های مدیر) با Pool ساختگی در حافظه، امنیت صدور توکن آپلود Blob و اعتبارسنجی فرمت/مسیر، فالبک `503 no-store` مسیر عمومی `/api/projects`، سایت‌مپ پویا و تطابق DDLهای `schema.sql` با کد و پیکربندی `vercel.json` و `robots.txt` و توابع خالص `projectsRuntime.js`، و کتابخانه مدیا (تشخیص نوع فایل، نرمال‌سازی URL، تطبیق `isOwnedBlobUrl` و رد دامنه‌های جعلی/استور دیگر، تطبیق استفاده شامل پروژه‌های پنهان و query string، صفحه‌بندی `fetchStoreInventory` و سقف صفحات، دسته‌بندی ۱۰۰ تایی `deleteUrlBatches` و توقف فوری در Rate Limit، گارد ۴۰۱/۴۰۳/۴۰۵/۵۰۳ و کش ۱۵ ثانیه‌ای، حفاظت `409 MEDIA_IN_USE` بدون حذف هیچ فایلی، قفل `409 USAGE_UNKNOWN` هنگام خطای دیتابیس یا نبود تنظیمات، حذف فقط Unused تصاویر/ویدیوها و حفظ فایل‌های پروژه پنهان و `.zip`، سقف ۳۰۰ فایل در پاک‌سازی و تعداد ثابت ۱۱ تابع Serverless).
 
 > **اصل توسعه در استودیو رُک:** قبل از هر کامیت و پوش به برنچ `main`، اجرای دستور `npm run check` اجباری است و خروجی باید کاملاً بدون خطا و اخطار (0 errors, 0 warnings) باشد.

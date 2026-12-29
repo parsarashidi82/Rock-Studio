@@ -18,6 +18,7 @@ export default function ConfirmModal({
   onCancel,
   danger = false,
   busy = false,
+  confirmDisabled = false,
 }) {
   const cancelRef = useRef(null);
 
@@ -75,7 +76,7 @@ export default function ConfirmModal({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             className={
               danger
                 ? "inline-flex items-center justify-center rounded-full border border-rose-400 bg-rose-500 px-5 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-black transition-colors hover:bg-transparent hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50"

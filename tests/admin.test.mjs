@@ -37,6 +37,22 @@ import {
 } from "../api/admin/_lib/loginGuard.js";
 import { getAuthUser, signSessionToken } from "../api/gt/_lib/auth.js";
 import { resetRateLimits } from "../api/gt/_lib/rateLimit.js";
+import { BlobServiceRateLimited } from "@vercel/blob";
+import {
+  HOBBY_STORAGE_REFERENCE_BYTES,
+  MAX_EXPLICIT_URLS,
+  MAX_UNUSED_PER_REQUEST,
+  DELETE_BATCH_SIZE,
+  getBlobKind,
+  normalizeMediaUrl,
+  isOwnedBlobUrl,
+  buildUsageIndex,
+  annotateBlobs,
+  summarizeMediaItems,
+  fetchStoreInventory,
+  deleteUrlBatches,
+  invalidateMediaInventoryCache,
+} from "../api/admin/_lib/mediaLibrary.js";
 
 import loginHandler from "../api/admin/_lib/handlers/login.js";
 import logoutHandler from "../api/admin/_lib/handlers/logout.js";
@@ -46,6 +62,7 @@ import adminProjectByIdHandler from "../api/admin/_lib/handlers/projectById.js";
 import reorderHandler from "../api/admin/_lib/handlers/reorder.js";
 import restoreHandler from "../api/admin/_lib/handlers/restore.js";
 import uploadHandler from "../api/admin/_lib/handlers/upload.js";
+import mediaHandler from "../api/admin/_lib/handlers/media.js";
 import adminRouter, { resolveAdminRoute } from "../api/admin.js";
 import publicProjectsHandler from "../api/projects.js";
 import sitemapHandler from "../api/sitemap.js";
@@ -90,6 +107,8 @@ beforeEach(() => {
   resetPortfolioSchemaCache();
   cleanEnv();
   delete globalThis._gtMysqlPool;
+  delete globalThis._rokBlobSdk;
+  invalidateMediaInventoryCache();
   process.env.JWT_SECRET = TEST_SECRET;
   process.env.ADMIN_USERNAME = "admin";
   process.env.ADMIN_PASSWORD_HASH = TEST_BCRYPT_HASH;
@@ -104,6 +123,8 @@ after(() => {
     else process.env[k] = v;
   }
   delete globalThis._gtMysqlPool;
+  delete globalThis._rokBlobSdk;
+  invalidateMediaInventoryCache();
 });
 
 // ─── Mock req/res (بدون شبکه) ───────────────────────────────────────────────
@@ -1368,4 +1389,637 @@ test("projectsRuntime: resolveBuiltinProjects, previewMediaUrl, slugifyTitle and
   assert.equal(apiPayload.image, "builtin:a");
   assert.deepEqual(apiPayload.services, ["X"]);
   assert.equal(apiPayload.sortOrder, 0);
+});
+
+// ─── Media Library (Vercel Blob inventory, usage cross-check, safe deletion) ──
+const BLOB_TOKEN = "vercel_blob_rw_testStore42_abcdefghijklmnop";
+const BLOB_ORIGIN = "https://teststore42.public.blob.vercel-storage.com";
+
+function makeBlobUrl(path) {
+  return `${BLOB_ORIGIN}/${path}`;
+}
+
+function makeFakeBlobSdk(pathsOrBlobs = [], { listRateLimitOnCall = null, deleteRateLimitOnCall = null, failDeleteOnCall = null } = {}) {
+  let blobs = pathsOrBlobs.map((entry, i) =>
+    typeof entry === "string"
+      ? { url: makeBlobUrl(entry), pathname: entry, size: 1024 * (i + 1), uploadedAt: new Date(Date.UTC(2026, 11, 1, 0, i)) }
+      : { ...entry }
+  );
+  const calls = { list: [], del: [] };
+  let listCalls = 0;
+  let delCalls = 0;
+
+  return {
+    calls,
+    getBlobs: () => blobs.map((b) => ({ ...b })),
+    sdk: {
+      async list(opts = {}) {
+        calls.list.push({ ...opts });
+        listCalls += 1;
+        if (listRateLimitOnCall !== null && listCalls >= listRateLimitOnCall) {
+          throw new BlobServiceRateLimited(12);
+        }
+        const limit = opts.limit || 1000;
+        const start = opts.cursor ? Number(opts.cursor) : 0;
+        const slice = blobs.slice(start, start + limit);
+        const next = start + limit;
+        return {
+          blobs: slice.map((b) => ({ ...b })),
+          hasMore: next < blobs.length,
+          cursor: String(next),
+        };
+      },
+      async del(urls, opts = {}) {
+        calls.del.push({ urls: Array.isArray(urls) ? [...urls] : [urls], token: opts?.token });
+        delCalls += 1;
+        if (deleteRateLimitOnCall !== null && delCalls >= deleteRateLimitOnCall) {
+          throw new BlobServiceRateLimited(20);
+        }
+        if (failDeleteOnCall !== null && delCalls === failDeleteOnCall) {
+          throw new Error("Vercel Blob: simulated transient failure");
+        }
+        const set = new Set(Array.isArray(urls) ? urls : [urls]);
+        blobs = blobs.filter((b) => !set.has(b.url));
+      },
+    },
+  };
+}
+
+async function createProjectForMediaTest(overrides = {}) {
+  const { req, res } = mockReqRes({
+    method: "POST",
+    headers: { cookie: adminCookieHeader() },
+    body: validPayload({
+      slug: `media-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+      ...overrides,
+    }),
+  });
+  await adminProjectsHandler(req, res);
+  assert.equal(res.statusCode, 201);
+  return res.body.project;
+}
+
+test("mediaLibrary pure helpers: kind detection, URL normalization, store ownership, usage index and summaries", () => {
+  assert.equal(getBlobKind("projects/a.JPG?download=1"), "image");
+  assert.equal(getBlobKind("projects/b.webp"), "image");
+  assert.equal(getBlobKind("projects/c.MP4"), "video");
+  assert.equal(getBlobKind("projects/d.mov"), "video");
+  assert.equal(getBlobKind("projects/archive.zip"), "other");
+  assert.equal(getBlobKind("noextension"), "other");
+
+  const u = makeBlobUrl("projects/pic.webp");
+  assert.equal(normalizeMediaUrl(`${u}?download=1#frag`), u);
+  assert.equal(normalizeMediaUrl("builtin:alpha"), "");
+  assert.equal(normalizeMediaUrl("/images/a.webp"), "");
+  assert.equal(normalizeMediaUrl("javascript:alert(1)"), "");
+  assert.equal(normalizeMediaUrl(null), "");
+
+  process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+  assert.equal(isOwnedBlobUrl(u), true);
+  assert.equal(isOwnedBlobUrl(u.replace("teststore42", "TESTSTORE42")), true);
+  assert.equal(isOwnedBlobUrl("https://otherstore.public.blob.vercel-storage.com/projects/x.webp"), false);
+  assert.equal(isOwnedBlobUrl("https://teststore42.public.blob.vercel-storage.com.evil.com/a.webp"), false);
+  assert.equal(isOwnedBlobUrl("http://teststore42.public.blob.vercel-storage.com/a.webp"), false);
+  assert.equal(isOwnedBlobUrl("https://user:pw@teststore42.public.blob.vercel-storage.com/a.webp"), false);
+  assert.equal(isOwnedBlobUrl("https://evil.com/" + u), false);
+  assert.equal(isOwnedBlobUrl(""), false);
+  assert.equal(isOwnedBlobUrl(null), false);
+
+  const usageIndex = buildUsageIndex([
+    {
+      id: 11,
+      slug: "hidden-project",
+      title: "Hidden Project",
+      published: false,
+      image: u, // نمایش در image و fullImage نباید پروژه را دو بار ثبت کند
+      fullImage: `${u}?v=2`,
+      video: makeBlobUrl("projects/hidden.mp4"),
+    },
+    {
+      id: 12,
+      slug: "live-project",
+      title: "Live Project",
+      published: true,
+      image: "builtin:alpha",
+      scrollImage: u,
+      externalUrl: "https://example.com/out",
+    },
+  ]);
+  assert.equal(usageIndex.size, 3); // u، ویدیو و externalUrl پروژهٔ دوم
+  assert.equal(usageIndex.get(u).length, 2);
+  const hiddenRef = usageIndex.get(u).find((r) => r.id === 11);
+  assert.equal(hiddenRef.published, false);
+  assert.deepEqual(hiddenRef.fields, ["Cover image", "Full image"]);
+  const liveRef = usageIndex.get(u).find((r) => r.id === 12);
+  assert.equal(liveRef.published, true);
+  assert.deepEqual(liveRef.fields, ["Scroll image"]);
+
+  const items = annotateBlobs(
+    [
+      { url: u, pathname: "projects/used.webp", size: 200, uploadedAt: new Date("2026-12-01T00:00:00Z") },
+      { url: makeBlobUrl("projects/free.mp4"), pathname: "projects/free.mp4", size: 300, uploadedAt: "2026-12-02T00:00:00.000Z" },
+      { url: makeBlobUrl("projects/doc.pdf"), pathname: "projects/doc.pdf", size: 400, uploadedAt: null },
+    ],
+    buildUsageIndex([
+      { id: 1, slug: "p1", title: "P1", image: u, published: true },
+    ])
+  );
+  assert.equal(items[0].status, "in-use");
+  assert.equal(items[0].inUse, true);
+  assert.equal(items[0].reclaimable, false);
+  assert.equal(items[1].status, "unused");
+  assert.equal(items[1].reclaimable, true);
+  assert.equal(items[2].status, "unused"); // اما چون پسوند تصویر/ویدیو نیست در پاک‌سازی گروهی نیست
+  assert.equal(items[2].reclaimable, false);
+
+  const summary = summarizeMediaItems(items);
+  assert.deepEqual(
+    {
+      totalCount: summary.totalCount,
+      totalBytes: summary.totalBytes,
+      inUseCount: summary.inUseCount,
+      unusedCount: summary.unusedCount,
+      unusedBytes: summary.unusedBytes,
+    },
+    { totalCount: 3, totalBytes: 900, inUseCount: 1, unusedCount: 1, unusedBytes: 300 }
+  );
+
+  const unknownItems = annotateBlobs(
+    [{ url: u, pathname: "projects/a.webp", size: 100 }],
+    new Map(),
+    { usageKnown: false }
+  );
+  assert.equal(unknownItems[0].status, "unknown");
+  assert.equal(unknownItems[0].reclaimable, false);
+});
+
+test("mediaLibrary fetchStoreInventory paginates with cursor and flags incomplete scans beyond maxPages", async () => {
+  const many = Array.from({ length: 7 }, (_, i) => ({
+    url: makeBlobUrl(`projects/f${i}.webp`),
+    pathname: `projects/f${i}.webp`,
+    size: 10,
+    uploadedAt: new Date(),
+  }));
+  const fake = makeFakeBlobSdk(many);
+
+  const all = await fetchStoreInventory((opts) => fake.sdk.list(opts), BLOB_TOKEN, { pageSize: 2, maxPages: 10 });
+  assert.equal(all.blobs.length, 7);
+  assert.equal(all.complete, true);
+  assert.equal(all.pagesFetched, 4); // 2 + 2 + 2 + 1
+  assert.equal(all.nextCursor, null);
+
+  const capped = await fetchStoreInventory((opts) => fake.sdk.list(opts), BLOB_TOKEN, { pageSize: 2, maxPages: 3 });
+  assert.equal(capped.blobs.length, 6);
+  assert.equal(capped.complete, false);
+  assert.equal(capped.nextCursor, "6");
+});
+
+test("mediaLibrary deleteUrlBatches chunks by 100, stops on rate limit and isolates failed batches", async () => {
+  const urls = Array.from({ length: 230 }, (_, i) => makeBlobUrl(`projects/b${i}.webp`));
+  const seenSizes = [];
+  const res = await deleteUrlBatches(
+    async (chunk) => {
+      seenSizes.push(chunk.length);
+    },
+    urls,
+    BLOB_TOKEN
+  );
+  assert.deepEqual(seenSizes, [DELETE_BATCH_SIZE, DELETE_BATCH_SIZE, 30]);
+  assert.equal(res.deletedUrls.length, 230);
+  assert.equal(res.rateLimited, false);
+
+  let calls = 0;
+  const rateRes = await deleteUrlBatches(
+    async () => {
+      calls += 1;
+      if (calls === 2) throw new BlobServiceRateLimited(45);
+    },
+    urls,
+    BLOB_TOKEN
+  );
+  assert.equal(calls, 2); // دسته سوم هرگز ارسال نشد
+  assert.equal(rateRes.rateLimited, true);
+  assert.equal(rateRes.retryAfter, 45);
+  assert.equal(rateRes.deletedUrls.length, 100);
+  assert.equal(rateRes.failedUrls.length, 0);
+
+  let failCalls = 0;
+  const failRes = await deleteUrlBatches(
+    async () => {
+      failCalls += 1;
+      if (failCalls === 1) throw new Error("transient");
+    },
+    urls.slice(0, 150),
+    BLOB_TOKEN
+  );
+  assert.equal(failCalls, 2);
+  assert.equal(failRes.failedUrls.length, 100);
+  assert.equal(failRes.deletedUrls.length, 50);
+});
+
+test("GET /api/admin/media guards: 401 anon with no-store/noindex, 403 CSRF on DELETE, 405 bad method, 503 BLOB_NOT_CONFIGURED", async () => {
+  {
+    const { req, res } = mockReqRes({ method: "GET" });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.headers["cache-control"], "no-store, private");
+    assert.equal(res.headers["x-robots-tag"], "noindex, nofollow");
+  }
+  {
+    const { req, res } = mockReqRes({
+      method: "DELETE",
+      headers: { origin: "https://evil.example", cookie: adminCookieHeader() },
+      body: { urls: [makeBlobUrl("projects/a.webp")] },
+    });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 403);
+  }
+  {
+    const { req, res } = mockReqRes({
+      method: "PUT",
+      headers: { cookie: adminCookieHeader() },
+      body: {},
+    });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 405);
+    assert.equal(res.headers.allow, "GET, DELETE, POST");
+  }
+  // حذف با متد POST (مسیر جایگزین امن برای محیط‌هایی که بدنه DELETE را پارس نمی‌کنند) هم کار می‌کند
+  {
+    process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+    configureDb(createFakePool());
+    const target = makeBlobUrl("projects/post-delete.webp");
+    const fake = makeFakeBlobSdk([
+      { url: target, pathname: "projects/post-delete.webp", size: 64, uploadedAt: new Date() },
+    ]);
+    globalThis._rokBlobSdk = fake.sdk;
+    const { req, res } = mockReqRes({
+      method: "POST",
+      headers: { cookie: adminCookieHeader() },
+      body: { urls: [target] },
+    });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.deletedUrls, [target]);
+  }
+  // احراز هویت شد ولی توکن Blob تنظیم نشده است
+  {
+    process.env.BLOB_READ_WRITE_TOKEN = "";
+    const fake = makeFakeBlobSdk(["projects/a.webp"]);
+    globalThis._rokBlobSdk = fake.sdk;
+    const { req, res } = mockReqRes({ method: "GET", headers: { cookie: adminCookieHeader() } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.code, "BLOB_NOT_CONFIGURED");
+    assert.equal(fake.calls.list.length, 0);
+  }
+});
+
+test("GET /api/admin/media lists all store blobs, matches project usage (hidden projects & all fields) and caches list for 15s", async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+  configureDb(createFakePool());
+
+  // پروژه پنهان که تصویر، تصویر اسکرول و ویدیو از Blob استفاده می‌کند
+  await createProjectForMediaTest({
+    slug: "hidden-blob-user",
+    title: "Hidden Blob User",
+    published: false,
+    image: `${makeBlobUrl("projects/cover.webp")}?cache=1`,
+    scrollImage: makeBlobUrl("projects/scroll.webp"),
+    video: makeBlobUrl("projects/showreel.mp4"),
+  });
+
+  const fake = makeFakeBlobSdk([
+    { url: makeBlobUrl("projects/cover.webp"), pathname: "projects/cover.webp", size: 1000, uploadedAt: new Date("2026-12-01T10:00:00Z") },
+    { url: makeBlobUrl("projects/scroll.webp"), pathname: "projects/scroll.webp", size: 2000, uploadedAt: new Date("2026-12-03T10:00:00Z") },
+    { url: makeBlobUrl("projects/showreel.mp4"), pathname: "projects/showreel.mp4", size: 5000, uploadedAt: new Date("2026-12-02T10:00:00Z") },
+    { url: makeBlobUrl("projects/unused.webp"), pathname: "projects/unused.webp", size: 300, uploadedAt: new Date("2026-12-04T10:00:00Z") },
+    { url: makeBlobUrl("projects/unused.mp4"), pathname: "projects/unused.mp4", size: 700, uploadedAt: new Date("2026-12-05T10:00:00Z") },
+    { url: makeBlobUrl("files/notes.txt"), pathname: "files/notes.txt", size: 50, uploadedAt: new Date("2026-11-30T10:00:00Z") },
+  ]);
+  globalThis._rokBlobSdk = fake.sdk;
+  const headers = { cookie: adminCookieHeader() };
+
+  const { req, res } = mockReqRes({ method: "GET", headers });
+  await mediaHandler(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.ok, true);
+  assert.equal(res.body.usageKnown, true);
+  assert.equal(res.body.complete, true);
+  assert.equal(res.body.fromCache, false);
+  assert.equal(res.body.quota.referenceBytes, HOBBY_STORAGE_REFERENCE_BYTES);
+  assert.equal(res.body.items.length, 6);
+  assert.equal(res.headers["cache-control"], "no-store, private");
+
+  // مرتب‌شده از جدیدترین به قدیمی‌ترین
+  assert.equal(res.body.items[0].pathname, "projects/unused.mp4");
+  assert.equal(res.body.items[5].pathname, "files/notes.txt");
+
+  const byPath = Object.fromEntries(res.body.items.map((i) => [i.pathname, i]));
+  assert.equal(byPath["projects/cover.webp"].status, "in-use");
+  assert.equal(byPath["projects/cover.webp"].usedBy[0].title, "Hidden Blob User");
+  assert.equal(byPath["projects/cover.webp"].usedBy[0].published, false);
+  assert.deepEqual(byPath["projects/scroll.webp"].usedBy[0].fields, ["Scroll image"]);
+  assert.equal(byPath["projects/showreel.mp4"].status, "in-use");
+  assert.equal(byPath["projects/unused.webp"].status, "unused");
+  assert.equal(byPath["projects/unused.mp4"].status, "unused");
+  assert.equal(byPath["files/notes.txt"].reclaimable, false);
+
+  assert.equal(res.body.summary.inUseCount, 3);
+  assert.equal(res.body.summary.inUseBytes, 8000);
+  assert.equal(res.body.summary.unusedCount, 2); // notes.txt در unusedCount نیست
+  assert.equal(res.body.summary.unusedBytes, 1000);
+  assert.equal(res.body.summary.otherCount, 1);
+  assert.equal(res.body.summary.totalBytes, 9050);
+
+  // کش کوتاه‌مدت مانع فراخوانی دوباره list می‌شود
+  const second = mockReqRes({ method: "GET", headers });
+  await mediaHandler(second.req, second.res);
+  assert.equal(second.res.statusCode, 200);
+  assert.equal(second.res.body.fromCache, true);
+  assert.equal(fake.calls.list.length, 1);
+
+  // fresh=1 کش را دور می‌زند
+  const fresh = mockReqRes({ method: "GET", query: { fresh: "1" }, headers });
+  await mediaHandler(fresh.req, fresh.res);
+  assert.equal(fresh.res.body.fromCache, false);
+  assert.equal(fake.calls.list.length, 2);
+});
+
+test("GET /api/admin/media marks usage unknown (never Unused) when DB is unconfigured or failing", async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+  const fake = makeFakeBlobSdk(["projects/orphan.webp"]);
+  globalThis._rokBlobSdk = fake.sdk;
+
+  // ۱. دیتابیس اصلاً کانفیگ نشده
+  {
+    const { req, res } = mockReqRes({ method: "GET", headers: { cookie: adminCookieHeader() } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.usageKnown, false);
+    assert.equal(res.body.usageError, "DB_NOT_CONFIGURED");
+    assert.equal(res.body.items[0].status, "unknown");
+    assert.equal(res.body.items[0].reclaimable, false);
+    assert.equal(res.body.summary.unusedCount, 0);
+    assert.equal(res.body.summary.unknownCount, 1);
+  }
+
+  // ۲. دیتابیس کانفیگ شده ولی خطای اتصال می‌دهد
+  invalidateMediaInventoryCache();
+  configureDb({
+    query: async () => {
+      const e = new Error("connection lost");
+      e.code = "ECONNREFUSED";
+      throw e;
+    },
+  });
+  {
+    const { req, res } = mockReqRes({ method: "GET", headers: { cookie: adminCookieHeader() } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.usageKnown, false);
+    assert.equal(res.body.usageError, "DB_READ_FAILED");
+    assert.equal(res.body.items[0].status, "unknown");
+  }
+
+  // ۳. جدول هنوز ساخته نشده (ER_NO_SUCH_TABLE) یعنی هیچ پروژه‌ای وجود ندارد → usageKnown = true
+  configureDb(createFakePool({ failSelect: true }));
+  invalidateMediaInventoryCache();
+  {
+    const { req, res } = mockReqRes({ method: "GET", headers: { cookie: adminCookieHeader() } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.usageKnown, true);
+    assert.equal(res.body.items[0].status, "unused");
+  }
+});
+
+test("DELETE /api/admin/media explicit URLs: validates store ownership, protects In Use without allowInUse, deletes with confirmation and handles 429", async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+  configureDb(createFakePool());
+
+  const usedUrl = makeBlobUrl("projects/in-use.webp");
+  const otherUrl = makeBlobUrl("projects/other.webp");
+  const freeUrl = makeBlobUrl("projects/free.webp");
+
+  await createProjectForMediaTest({ title: "Uses Cover", image: usedUrl, published: true });
+
+  const fake = makeFakeBlobSdk([
+    { url: usedUrl, pathname: "projects/in-use.webp", size: 100, uploadedAt: new Date() },
+    { url: otherUrl, pathname: "projects/other.webp", size: 100, uploadedAt: new Date() },
+    { url: freeUrl, pathname: "projects/free.webp", size: 100, uploadedAt: new Date() },
+  ]);
+  globalThis._rokBlobSdk = fake.sdk;
+  const headers = { cookie: adminCookieHeader() };
+
+  // حذف URL متعلق به استور دیگر رد می‌شود و هیچ فایلی حذف نمی‌شود
+  {
+    const { req, res } = mockReqRes({
+      method: "DELETE",
+      headers,
+      body: { urls: [freeUrl, "https://otherstore.public.blob.vercel-storage.com/projects/free.webp"] },
+    });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.code, "INVALID_MEDIA_URLS");
+    assert.equal(fake.calls.del.length, 0);
+  }
+
+  // ورودی خالی یا بیش از سقف مجاز
+  {
+    const empty = mockReqRes({ method: "DELETE", headers, body: { urls: [] } });
+    await mediaHandler(empty.req, empty.res);
+    assert.equal(empty.res.statusCode, 400);
+
+    const tooMany = mockReqRes({
+      method: "DELETE",
+      headers,
+      body: { urls: Array.from({ length: MAX_EXPLICIT_URLS + 1 }, (_, i) => makeBlobUrl(`projects/x${i}.webp`)) },
+    });
+    await mediaHandler(tooMany.req, tooMany.res);
+    assert.equal(tooMany.res.statusCode, 400);
+    assert.equal(tooMany.res.body.code, "TOO_MANY_URLS");
+  }
+
+  // حذف گروهی شامل فایل In Use بدون allowInUse → ۴۰۹ و هیچ حذفی انجام نمی‌شود (نه حتی فایل‌های Unused در لیست)
+  {
+    const { req, res } = mockReqRes({
+      method: "DELETE",
+      headers,
+      body: { urls: [freeUrl, usedUrl] },
+    });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "MEDIA_IN_USE");
+    assert.equal(res.body.inUse.length, 1);
+    assert.equal(res.body.inUse[0].url, usedUrl);
+    assert.equal(res.body.inUse[0].projects[0].title, "Uses Cover");
+    assert.equal(fake.calls.del.length, 0);
+    assert.equal(fake.getBlobs().length, 3);
+  }
+
+  // حذف فایل Unused معمولی موفق است و کش فهرست را باطل می‌کند
+  {
+    const { req, res } = mockReqRes({ method: "DELETE", headers, body: { urls: [freeUrl] } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.deepEqual(res.body.deletedUrls, [freeUrl]);
+    assert.equal(fake.calls.del[0].token, BLOB_TOKEN);
+    assert.equal(fake.getBlobs().length, 2);
+  }
+
+  // حذف فایل In Use فقط با تأیید صریح allowInUse: true انجام می‌شود و شمارش جداگانه گزارش می‌شود
+  {
+    const { req, res } = mockReqRes({
+      method: "DELETE",
+      headers,
+      body: { urls: [usedUrl, otherUrl], allowInUse: true },
+    });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.deletedCount, 2);
+    assert.equal(res.body.inUseDeletedCount, 1);
+    assert.equal(fake.getBlobs().length, 0);
+  }
+
+  // خطای Rate Limit سرویس Blob به ۴۲۹ با Retry-After تبدیل می‌شود
+  {
+    const rateFake = makeFakeBlobSdk(["projects/x.webp"], { listRateLimitOnCall: 1 });
+    globalThis._rokBlobSdk = rateFake.sdk;
+    const { req, res } = mockReqRes({ method: "GET", headers });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 429);
+    assert.equal(res.body.code, "BLOB_RATE_LIMITED");
+    assert.equal(res.headers["retry-after"], "12");
+    assert.equal(res.headers["cache-control"], "no-store, private");
+  }
+});
+
+test("DELETE /api/admin/media mode:unused NEVER deletes when usage is unknown, and skips in-use and non-media files when known", async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+  const inUseUrl = makeBlobUrl("projects/used-in-hidden.webp");
+  const fake = makeFakeBlobSdk([
+    { url: inUseUrl, pathname: "projects/used-in-hidden.webp", size: 1000, uploadedAt: new Date() },
+    { url: makeBlobUrl("projects/orphan1.webp"), pathname: "projects/orphan1.webp", size: 2000, uploadedAt: new Date() },
+    { url: makeBlobUrl("projects/orphan2.mp4"), pathname: "projects/orphan2.mp4", size: 3000, uploadedAt: new Date() },
+    { url: makeBlobUrl("projects/archive.zip"), pathname: "projects/archive.zip", size: 4000, uploadedAt: new Date() },
+  ]);
+  globalThis._rokBlobSdk = fake.sdk;
+  const headers = { cookie: adminCookieHeader() };
+
+  // ۱. وقتی دیتابیس کانفیگ نشده → ۴۰۹ USAGE_UNKNOWN و حتی یک فایل هم حذف نمی‌شود
+  {
+    const { req, res } = mockReqRes({ method: "DELETE", headers, body: { mode: "unused" } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "USAGE_UNKNOWN");
+    assert.equal(fake.calls.del.length, 0);
+    assert.equal(fake.getBlobs().length, 4);
+  }
+
+  // ۲. وقتی خواندن دیتابیس خطا می‌دهد → باز هم ۴۰۹ و بدون حذف
+  {
+    configureDb({
+      query: async () => {
+        const e = new Error("db down");
+        e.code = "ER_LOCK_WAIT_TIMEOUT";
+        throw e;
+      },
+    });
+    const { req, res } = mockReqRes({ method: "DELETE", headers, body: { mode: "unused" } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "USAGE_UNKNOWN");
+    assert.equal(fake.getBlobs().length, 4);
+  }
+
+  // ۳. دیتابیس سالم با یک پروژهٔ پنهان که fullImage/scrollImage از URL استفاده می‌کند
+  {
+    configureDb(createFakePool());
+    await createProjectForMediaTest({
+      slug: "hidden-fullimg",
+      title: "Hidden FullImage Project",
+      published: false,
+      image: "builtin:aurora",
+      fullImage: inUseUrl,
+    });
+
+    const { req, res } = mockReqRes({ method: "DELETE", headers, body: { mode: "unused" } });
+    await mediaHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.deletedCount, 2);
+    assert.equal(res.body.freedBytes, 5000);
+    assert.equal(res.body.remainingUnusedCount, 0);
+
+    const remaining = fake.getBlobs().map((b) => b.pathname).sort();
+    assert.deepEqual(remaining, ["projects/archive.zip", "projects/used-in-hidden.webp"]);
+  }
+});
+
+test("DELETE /api/admin/media mode:unused caps per-request deletions at MAX_UNUSED_PER_REQUEST and reports remaining count", async () => {
+  process.env.BLOB_READ_WRITE_TOKEN = BLOB_TOKEN;
+  configureDb(createFakePool());
+  // فقط جدول‌ها ساخته می‌شوند و یک پروژهٔ کمکی ساخته می‌شود تا ER_NO_SUCH_TABLE ندهد
+  await createProjectForMediaTest({ slug: "seed-for-bulk", image: "builtin:alpha" });
+
+  const total = MAX_UNUSED_PER_REQUEST + 5;
+  const fake = makeFakeBlobSdk(
+    Array.from({ length: total }, (_, i) => ({
+      url: makeBlobUrl(`projects/bulk-${i}.webp`),
+      pathname: `projects/bulk-${i}.webp`,
+      size: 100,
+      uploadedAt: new Date(),
+    }))
+  );
+  globalThis._rokBlobSdk = fake.sdk;
+
+  const { req, res } = mockReqRes({
+    method: "DELETE",
+    headers: { cookie: adminCookieHeader() },
+    body: { mode: "unused" },
+  });
+  await mediaHandler(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.deletedCount, MAX_UNUSED_PER_REQUEST);
+  assert.equal(res.body.remainingUnusedCount, 5);
+  assert.equal(res.body.partial, true);
+  assert.equal(fake.getBlobs().length, 5);
+  assert.ok(fake.calls.del.length >= 3); // دسته‌های حداکثر ۱۰۰ تایی
+  for (const call of fake.calls.del) {
+    assert.ok(call.urls.length <= DELETE_BATCH_SIZE);
+  }
+});
+
+test("admin router exposes media route inside the single admin function (serverless function count unchanged)", async () => {
+  assert.equal(resolveAdminRoute({ query: { __path: "media" }, url: "/api/admin?__path=media" })?.route, "media");
+  assert.equal(resolveAdminRoute({ query: {}, url: "/api/admin/media" })?.route, "media");
+
+  // ناشناس از مسیر روتر باید ۴۰۱ JSON بگیرد (نه ۴۰۴ یا HTML)
+  for (const method of ["GET", "DELETE"]) {
+    const { req, res } = mockReqRes({
+      method,
+      query: { __path: "media" },
+      url: "/api/admin?__path=media",
+      headers: { origin: "https://rock-studio-mu.vercel.app" },
+      body: method === "DELETE" ? { mode: "unused" } : undefined,
+    });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.headers["x-robots-tag"], "noindex, nofollow");
+    assert.equal(res.headers["cache-control"], "no-store, private");
+  }
+
+  const apiDir = new URL("../api/", import.meta.url);
+  function countFunctions(dirUrl) {
+    let n = 0;
+    for (const entry of fs.readdirSync(dirUrl, { withFileTypes: true })) {
+      if (entry.name.startsWith("_")) continue;
+      if (entry.isDirectory()) n += countFunctions(new URL(`${entry.name}/`, dirUrl));
+      else if (/\.(js|mjs|ts)$/.test(entry.name)) n += 1;
+    }
+    return n;
+  }
+  assert.equal(countFunctions(apiDir), 11);
 });

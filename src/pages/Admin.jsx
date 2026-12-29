@@ -6,6 +6,7 @@ import { invalidateProjectsCache } from "@/lib/projectsStore";
 import LoginPanel from "@/components/admin/LoginPanel";
 import ProjectList from "@/components/admin/ProjectList";
 import ProjectForm from "@/components/admin/ProjectForm";
+import MediaLibrary from "@/components/admin/MediaLibrary";
 import ConfirmModal from "@/components/admin/ConfirmModal";
 import { ui } from "@/components/admin/styles";
 
@@ -256,6 +257,38 @@ export default function Admin() {
 
   const closeModal = useCallback(() => setModal(null), []);
 
+  // جابجایی تب‌ها بدون از دست رفتن تغییرات ذخیره‌نشده فرم پروژه
+  const navigateTo = useCallback(
+    (nextView) => {
+      if (
+        (view.mode === "create" || view.mode === "edit") &&
+        nextView.mode !== view.mode &&
+        !window.confirm("Leave the project form? Unsaved changes will be lost.")
+      ) {
+        return;
+      }
+      setView(nextView);
+    },
+    [view.mode]
+  );
+
+  const handleEditProjectFromMedia = useCallback(
+    (projectId) => {
+      const target = projects.find((p) => p.id === projectId);
+      if (!target) {
+        setNotice({
+          type: "info",
+          text: "Could not find that project in the current list. Opening Projects to refresh…",
+        });
+        setView({ mode: "list" });
+        void loadProjects();
+        return;
+      }
+      setView({ mode: "edit", project: target, key: `${target.id}-${Date.now()}` });
+    },
+    [projects, loadProjects]
+  );
+
   if (phase === "checking") {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center bg-[#050508] px-6 text-center text-white">
@@ -298,7 +331,7 @@ export default function Admin() {
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
-              onClick={() => setView({ mode: "list" })}
+              onClick={() => navigateTo({ mode: "list" })}
               className="flex items-center gap-2.5 text-left"
             >
               <span className="h-2 w-2 rounded-full bg-[#67E8F9] shadow-[0_0_10px_rgba(103,232,249,0.8)]" />
@@ -311,7 +344,7 @@ export default function Admin() {
             <nav className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.02] p-1">
               <button
                 type="button"
-                onClick={() => setView({ mode: "list" })}
+                onClick={() => navigateTo({ mode: "list" })}
                 className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   view.mode === "list"
                     ? "bg-[#67E8F9] font-semibold text-[#050508]"
@@ -322,7 +355,18 @@ export default function Admin() {
               </button>
               <button
                 type="button"
-                onClick={() => setView({ mode: "create", key: Date.now() })}
+                onClick={() => navigateTo({ mode: "media" })}
+                className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                  view.mode === "media"
+                    ? "bg-[#67E8F9] font-semibold text-[#050508]"
+                    : "text-white/65 hover:text-white"
+                }`}
+              >
+                Media
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo({ mode: "create", key: Date.now() })}
                 className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   view.mode === "create"
                     ? "bg-[#67E8F9] font-semibold text-[#050508]"
@@ -437,6 +481,14 @@ export default function Admin() {
             onSaved={handleSaved}
             onCancel={() => setView({ mode: "list" })}
             onAuthExpired={checkSession}
+          />
+        ) : view.mode === "media" ? (
+          <MediaLibrary
+            blobConfigured={blobReady}
+            onAuthExpired={checkSession}
+            onNotify={setNotice}
+            onEditProject={handleEditProjectFromMedia}
+            onOpenProjects={() => navigateTo({ mode: "list" })}
           />
         ) : initialListLoading && projects.length === 0 ? (
           <div className="rounded-2xl border border-white/10 bg-[#0a0a10] py-20 text-center font-mono text-xs uppercase tracking-[0.25em] text-[#67E8F9]">
