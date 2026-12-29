@@ -1,21 +1,9 @@
-import { useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { motion, useScroll, useTransform, useSpring } from "framer-motion";
 
-import { projects } from "@/data/projects";
+import { useProjects, ensureProjectsLoaded } from "@/hooks/useProjects";
 import { useMobile } from "@/hooks/useMobile";
 import DriftWall from "./DriftWall";
-
-const items = projects.map((p) => ({
-  image: p.image,
-  fullImage: p.scrollImage || p.fullImage,
-  video: p.video,
-  hoverClip: p.hoverClip,
-  slug: p.slug,
-  title: p.title,
-  category: p.category,
-  href: `/projects/${p.slug}`,
-  externalUrl: p.externalUrl,
-}));
 
 /**
  * سکشن کارهای برگزیده استودیو رُک (Selected Works).
@@ -26,6 +14,27 @@ export default function Work() {
   const [active, setActive] = useState(null);
   const [last, setLast] = useState(null); // برای fade-out بدون پریدن متن
   const isMobile = useMobile(768);
+  const { projects } = useProjects();
+
+  useEffect(() => {
+    ensureProjectsLoaded();
+  }, []);
+
+  const items = useMemo(
+    () =>
+      projects.map((p) => ({
+        image: p.image,
+        fullImage: p.scrollImage || p.fullImage,
+        video: p.video,
+        hoverClip: p.hoverClip,
+        slug: p.slug,
+        title: p.title,
+        category: p.category,
+        href: `/projects/${p.slug}`,
+        externalUrl: p.externalUrl,
+      })),
+    [projects]
+  );
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
@@ -87,6 +96,25 @@ export default function Work() {
     setActive(item);
     if (item) setLast(item);
   };
+
+  if (items.length === 0) {
+    return (
+      <section
+        id="work"
+        className="relative z-20 flex min-h-[50vh] flex-col items-center justify-center bg-[#050508] px-6 py-28 text-center"
+      >
+        <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#67E8F9]">
+          Selected Work
+        </p>
+        <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl md:text-5xl">
+          Things we&apos;ve made.
+        </h2>
+        <p className="mt-4 font-mono text-xs uppercase tracking-[0.2em] text-white/40">
+          New case studies are coming soon.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section

@@ -1,7 +1,7 @@
 # 🏛️ راهنمای جامع معماری نرم‌افزار و توسعه استودیو رُک (Rok Studio Architecture Guide)
 
-> **نسخه معماری:** `0.17.1`  
-> **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (Node 24), TiDB Cloud / MySQL  
+> **نسخه معماری:** `0.18.0`  
+> **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (Node 24), TiDB Cloud / MySQL, Vercel Blob  
 > **پالت اختصاصی:** مشکی سایبری عمیق (`#050508`) و فیروزه‌ای الکتریک نئونی (`#67E8F9`)
 
 ---
@@ -14,6 +14,16 @@
 Rock-Studio/
 ├── api/                          # توابع Serverless ورسل (Node.js ESM — روی Vercel سرو می‌شوند)
 │   ├── contact.js                # POST /api/contact — ارسال ایمیل Gmail SMTP با Honeypot و Rate Limit
+│   ├── projects.js               # GET /api/projects — فهرست عمومی پروژه‌های منتشر (بدون DDL/سید)
+│   ├── sitemap.js                # GET /sitemap.xml — سایت‌مپ XML پویا با fallback امن
+│   ├── admin/                    # بک‌اند پنل مدیریت پورتفولیو (کاملاً مجزا از کاربران کمپین)
+│   │   ├── _lib/                 # auth.js, http.js, validation.js, portfolioDb.js, loginGuard.js, seedProjects.js
+│   │   ├── auth/                 # login.js, logout.js, me.js
+│   │   ├── projects.js           # GET /api/admin/projects و POST /api/admin/projects
+│   │   ├── projects/[id].js      # PUT و DELETE /api/admin/projects/:id
+│   │   ├── reorder.js            # POST /api/admin/reorder (تراکنش اتمیک ترتیب نمایش)
+│   │   ├── restore.js            # POST /api/admin/restore (INSERT IGNORE اسلاگ‌های غایب)
+│   │   └── upload.js             # POST /api/admin/upload (صدور Client Upload Token برای Vercel Blob)
 │   └── gt/                       # APIهای کمپین Growing Together
 │       ├── _lib/                 # auth.js, campaign.js, db.js, pixelArt.js, rateLimit.js, validation.js, views.js, contactGuard.js
 │       ├── auth/                 # register.js, login.js, logout.js, me.js
@@ -22,9 +32,9 @@ Rock-Studio/
 │       └── trees/[id]/interact.js # POST /api/gt/trees/:id/interact (view, like, unlike)
 │
 ├── database/
-│   └── schema.sql                # اسکیمای جداول MySQL/TiDB (users, islands, trees, tree_likes, tree_views, campaign_stages, campaign_state)
-├── public/                       # استاتیک‌های ریشه دامنه: favicon.svg, og-image.png, sitemap.xml, robots.txt
-├── tests/                        # تست‌های خودکار node:test (pixelArt, rateLimit, auth, campaign, contact, handlers, views)
+│   └── schema.sql                # اسکیمای جداول MySQL/TiDB (جداول کمپین + portfolio_projects, portfolio_meta, admin_login_attempts)
+├── public/                       # استاتیک‌های ریشه دامنه: favicon.svg, og-image.png, robots.txt (شامل Disallow: /admin)
+├── tests/                        # تست‌های خودکار node:test (pixelArt, rateLimit, auth, campaign, contact, handlers, views, admin)
 │
 ├── src/
 │   ├── assets/                   # است‌های بهینه، تصاویر مدرن WebP و کلیپ‌های MP4
@@ -42,25 +52,30 @@ Rock-Studio/
 │   │       ├── Contact/          # کیبورد مکانیکی سه‌بعدی، سنتز صدا با Web Audio و فرم پیام
 │   │       ├── ProjectDetail/    # اجزای کیس‌استادی (Header, Hero, Media, Services, View)
 │   │       └── GrowingTogether/  # کمپین تعاملی: موتور Canvas، ادیتور پیکسلی، مودال‌ها و هوک دسترس‌پذیری
+│   │   └── admin/                # رابط پنل مدیر هم‌سبک سایت (#050508 + #67E8F9): ProjectForm, ProjectList, MediaField, LoginPanel, ConfirmModal, styles
 │   │
 │   ├── data/                     # منابع متمرکز داده و اطلاعات متنی سایت
-│   │   ├── projects.js           # لیست پروژه‌ها و متادیتای بنتو گرید (پروژه‌های placeholder با پرچم placeholder مشخص می‌شوند)
+│   │   ├── projects.js           # لیست پروژه‌ها و متادیتای بنتو گرید (نقش فالبک استاتیک هنگام اختلال API دیتابیس)
 │   │   └── founders.js           # اطلاعات ۳ هم‌بنیان‌گذار، نقل‌قول‌ها و مختصات اسپات‌لایت
 │   │
-│   ├── hooks/                    # هوک‌های سفارشی ری‌اکت (useMobile.js)
+│   ├── hooks/                    # هوک‌های سفارشی ری‌اکت (useMobile.js, useProjects.js)
 │   │
 │   ├── lib/                      # کتابخانه‌ها، توکن‌های سراسری و ابزارهای کمکی
 │   │   ├── constants.js          # توکن‌های دیزاین، پالت رنگ، منحنی‌های Easing، لینک‌های سوشال
 │   │   ├── seo.js                # مدیریت پویا و یکپارچه متادیتای سئو، Canonical، Open Graph و robots در SPA
 │   │   ├── fetchJson.js          # کلاینت fetch با مدیریت استاندارد خطاهای HTTP و پاسخ‌های غیر JSON
 │   │   ├── digits.js             # تبدیل ارقام فارسی/عربی به انگلیسی و نرمال‌سازی شماره تماس در سمت کاربر
-│   │   ├── preloadImages.js      # پیش‌بارگذاری هوشمند تصاویر کاور در بک‌گراند (رعایت saveData و کم‌سرعتی شبکه)
+│   │   ├── preloadImages.js      # پیش‌بارگذاری هوشمند تصاویر کاور (غیرفعال در /admin و /growing-together)
+│   │   ├── projectsRuntime.js    # توابع خالص: resolveBuiltinProjects (توکن builtin:)، previewMediaUrl، slugifyTitle، projectToApiPayload
+│   │   ├── projectsStore.js      # استور خارجی پروژه‌ها (useSyncExternalStore، کش sessionStorage ۶۰ ثانیه‌ای، fallback به استاتیک در خطا)
+│   │   ├── adminApi.js           # کلاینت fetch پنل مدیر (همراه با X-Requested-With) و uploadProjectFile (آپلود مستقیم Vercel Blob)
 │   │   └── utils.js              # ابزارهای کمکی ادغام کلاس‌های تیل‌ویند (cn)
 │   │
 │   ├── pages/                    # صفحات اصلی روتینگ برنامه
 │   │   ├── Home.jsx              # ارکستراتور صفحه اصلی پورتفولیو
 │   │   ├── ProjectDetail.jsx     # کانتینر صفحه پروژه با انیمیشن زوم تمام‌صفحه و سئوی اختصاصی
 │   │   ├── GrowingTogether.jsx   # صفحه کمپین Growing Together (/growing-together)
+│   │   ├── Admin.jsx             # پنل مدیریت پورتفولیو (/admin — lazy-loaded، noindex، بدون DataRain)
 │   │   └── NotFound.jsx          # صفحه ۴۰۴ داخلی با متای noindex برای مسیرهای نامعتبر
 │   │
 │   ├── App.jsx                   # ریشه برنامه، روتینگ، lazy-loading صفحات و کنترل لایه DataRain
@@ -101,6 +116,7 @@ flowchart TD
     App --> Home["Home.jsx (صفحه اصلی /)"]
     App --> PD["ProjectDetail.jsx (/projects/:slug)"]
     App --> GT["GrowingTogether.jsx (/growing-together)"]
+    App --> ADM["Admin.jsx (/admin — Lazy + noindex)"]
     App --> NF["NotFound.jsx (سایر مسیرها — Catch-all)"]
     
     Home --> Nav["Navbar.jsx (در layouts)"]
@@ -124,6 +140,9 @@ flowchart TD
     GT --> AccountM["AccountModal.jsx"]
     GT --> GTApi["api/gt/* (توابع Serverless)"]
     Contact --> ContactApi["api/contact.js (Gmail SMTP)"]
+    ADM --> AdminApi["api/admin/* (CRUD + Auth + Blob Upload)"]
+    Home --> UseProjects["useProjects (projectsStore)"]
+    UseProjects --> PubApi["GET /api/projects (فالبک به src/data/projects.js)"]
 ```
 
 ### ۳.۱. ماژول کارها و دیواره سه‌بعدی (`src/components/features/Work/`)
@@ -188,6 +207,16 @@ flowchart TD
 | `GET /api/gt/trees?planet=1` | دریافت جزیره‌ها و درخت‌های یک سیاره | `planet` فقط عدد صحیح `1..50` می‌پذیرد (`400` در غیر این صورت، قبل از کوئری)؛ `Cache-Control` برای کاربر لاگین‌شده `private, no-store` (به دلیل فیلد شخصی `liked`) و برای ناشناس `public, s-maxage=5, stale-while-revalidate=15` همراه با `Vary: Cookie`؛ محدودیت `LIMIT 500` |
 | `POST /api/gt/trees` | کاشت یا ویرایش درخت کاربر | نیاز به لاگین (`401`) و Rate Limit؛ اعتبارسنجی دقیق آرایه ۳۰۲۵ سلولی (`55×55`) با مقادیر `null`، ایندکس پالت `0..52` یا `#rrggbb` و غیرخالی بودن ردیف پایین (تنه روی خط زمین)؛ حفظ `planet_id` جزیره موجود؛ به‌روزرسانی `campaign_state` در همان تراکنش (`persist: true`) و بازگرداندن `campaign` تازه |
 | `POST /api/gt/trees/:id/interact` | ثبت `view`، `like` یا `unlike` | هر سه اکشن نیاز به لاگین دارند (`401` برای ناشناس قبل از اتصال دیتابیس). `view` فقط یک بار در عمر برای هر `(tree_id, user_id)` حساب می‌شود (`INSERT IGNORE` در جدول `tree_views` با قید `UNIQUE` و افزایش `visits_count` فقط وقتی `affectedRows > 0` است؛ صاحب درخت هم همیشه `counted: false` می‌گیرد). ساخت جدول `tree_views` با `CREATE TABLE IF NOT EXISTS` خارج از تراکنش و کش‌شده روی اینستنس انجام می‌شود و در صورت نبود مجوز DDL، شمارنده بدون هیچ افزایش کورکورانه‌ای ثابت می‌ماند. لایک/آنلایک Idempotent با قفل ردیف (`SELECT ... FOR UPDATE`) و بازمحاسبه `likes_count` از `COUNT(*)` جدول `tree_likes` |
+| `GET /api/projects` | فهرست عمومی پروژه‌های منتشر (`is_published = 1`) | کاملاً فقط‌خواندنی (هیچ DDL یا سیدی در مسیر عمومی اجرا نمی‌شود)؛ کش CDN `public, s-maxage=15, stale-while-revalidate=60`؛ در صورت نبود تنظیمات دیتابیس، نبود جدول یا خطای DB پاسخ `503` با `Cache-Control: no-store` برمی‌گرداند تا کلاینت به داده استاتیک باندل برگردد؛ سایر متدها `405` |
+| `GET /api/sitemap` (روی `/sitemap.xml`) | خروجی XML پویا از پروژه‌های منتشر و غیر-placeholder | ستون‌های `slug, updated_at` با شرط `is_published = 1 AND placeholder = 0`؛ فیلتر اسلاگ با regex و Escape کامل XML؛ در صورت خطای دیتابیس fallback به ۱۰ اسلاگ واقعی پیش‌فرض؛ کش `s-maxage=300` |
+| `POST /api/admin/auth/login` | ورود مدیر به پنل `/admin` و صدور کوکی `rok_admin` | CSRF (`isSameOriginRequest`) + Rate Limit حافظه‌ای + قفل دائمی خطا در جدول `admin_login_attempts` (`IP_FAILURE_LIMIT=6` و `USER_FAILURE_LIMIT=20` در پنجره ۱۰ دقیقه با پاسخ `429` و `Retry-After` قبل از bcrypt)؛ مقایسه هش bcrypt با cost=12 و dummy hash برای زمان ثابت؛ در نبود تنظیمات `503` با کد `ADMIN_NOT_CONFIGURED` |
+| `POST /api/admin/auth/logout` | خروج مدیر و پاک‌سازی کوکی `rok_admin` | `Max-Age=0`، `HttpOnly`، `SameSite=Strict` |
+| `GET /api/admin/auth/me` | وضعیت نشست مدیر و فلگ‌های آمادگی سرور | خروجی `{ user, features: { adminConfigured, dbConfigured, blobConfigured } }` با `no-store, private` و `X-Robots-Tag: noindex, nofollow`؛ هیچ مقدار حساسی برنمی‌گرداند |
+| `GET` / `POST /api/admin/projects` | لیست کامل پروژه‌ها برای مدیر / ایجاد پروژه جدید | نیازمند نشست `rok_admin` (توکن `gt_session` پذیرفته نمی‌شود) + CSRF برای `POST`؛ ساخت خودکار جداول با `ensurePortfolioSchema` و سید یک‌باره با `portfolio_meta` (`default_seed_v1`)؛ خروجی `{ ok, project, projects }` با کد `201` برای ساخت، `400` با `errors` برای ورودی نامعتبر و `409` برای تکرار slug |
+| `PUT` / `DELETE /api/admin/projects/:id` | ویرایش کامل / پنهان‌سازی / حذف پروژه | `id` باید عدد صحیح مثبت باشد (`400`)، پروژه غیرموجود `404`؛ ویرایش با ارسال کامل فیلدها (`PUT`) شامل `published: false` برای پنهان کردن بدون حذف انجام می‌شود؛ خروجی حذف `{ ok, deletedId, projects }` |
+| `POST /api/admin/reorder` | تغییر ترتیب نمایش پروژه‌ها | دریافت `{ orderedIds: [...] }` یکتا و عدد صحیح مثبت (۱ تا ۵۰۰ آیتم)؛ اعمال `sort_order = index * 10` در یک تراکنش اتمیک (`beginTransaction`/`commit`/`rollback`) |
+| `POST /api/admin/restore` | بازیابی پروژه‌های پیش‌فرض حذف‌شده | فقط `INSERT IGNORE` برای اسلاگ‌های غایب؛ هیچ پروژه موجود یا ویرایش‌شده‌ای بازنویسی نمی‌شود؛ خروجی `{ ok, inserted, projects }` |
+| `POST /api/admin/upload` | صدور توکن آپلود مستقیم به Vercel Blob | نیازمند لاگین مدیر و `BLOB_READ_WRITE_TOKEN` (`503` با کد `BLOB_NOT_CONFIGURED` در نبود آن)؛ در `onBeforeGenerateToken` بررسی مجدد نشست + اعتبارسنجی نام مسیر (`..`، `/` ابتدایی و کاراکتر کنترلی ممنوع) + فقط فرمت‌های JPG/JPEG/PNG/WebP/AVIF/GIF (سقف ۱۰MB) و MP4/WebM/MOV (سقف ۲۰۰MB) با `addRandomSuffix: true`؛ SVG و فایل‌های اجرایی رد می‌شوند (`400`) |
 
 **مدیریت اتصال دیتابیس (`api/gt/_lib/db.js`):**
 - اتصال از نوع Pool کش‌شده روی `globalThis` برای استفاده مجدد در اینستنس‌های گرم Serverless استفاده می‌کند.
@@ -199,19 +228,56 @@ flowchart TD
 ### ۳.۷. سئو، متادیتا و مدیریت خطا در SPA
 
 - **`src/lib/seo.js`:** تابع `applySeo` متادیتاهای `title`، `description`، `robots`، `link[rel=canonical]`، `og:*` و `twitter:*` را در `<head>` به‌روز یا ایجاد می‌کند. `resetSeo` حالت پیش‌فرض سایت را برمی‌گرداند. ابعاد `og:image:width` و `height` فقط برای تصویر استاندارد `og-image.png` (۱۲۰۰×۶۳۰) نوشته می‌شوند تا برای کاورهای با ابعاد متفاوت مقدار اشتباه ثبت نشود. آدرس پایه سایت از ثابت `SITE_URL` در همین فایل خوانده می‌شود.
-- **پروژه‌های موقت (`placeholder: true`):** پروژه‌هایی که هنوز تصاویر واقعی ندارند و از `picsum.photos` استفاده می‌کنند در UI باقی می‌مانند ولی با متا `noindex, follow` در `ProjectDetail.jsx` از ایندکس شدن خارج می‌شوند و در `public/sitemap.xml` هم قرار نمی‌گیرند.
+- **پروژه‌های موقت (`placeholder: true`):** پروژه‌هایی که هنوز تصاویر واقعی ندارند و از `picsum.photos` استفاده می‌کنند در UI باقی می‌مانند ولی با متا `noindex, follow` در `ProjectDetail.jsx` از ایندکس شدن خارج می‌شوند و در سایت‌مپ پویا (`api/sitemap.js` روی مسیر `/sitemap.xml`) هم قرار نمی‌گیرند. فایل استاتیک قدیمی `public/sitemap.xml` حذف شده است تا فایل استاتیک هرگز قبل از rewrite روی خروجی پویا اولویت پیدا نکند.
+- **پنل مدیر (`/admin`) و `noindex` چهارلایه:** (۱) متا `noindex, nofollow` و حذف canonical در `Admin.jsx`؛ (۲) هدر `X-Robots-Tag: noindex, nofollow` در `vercel.json` برای `/admin`؛ (۳) هدر `X-Robots-Tag: noindex, nofollow` در تمام پاسخ‌های `/api/admin/*`؛ (۴) `Disallow: /admin` در `public/robots.txt`. مسیر `/admin` با `React.lazy` بارگذاری می‌شود و هیچ لینکی از نوبار یا صفحات عمومی به آن داده نمی‌شود؛ در این مسیر `DataRain`، پیش‌بارگذار تصاویر و `ensureProjectsLoaded` غیرفعال می‌شوند تا پنل سبک و سریع بماند.
 - **ErrorBoundary و بازیابی چانک‌ها:** `ErrorBoundary` در `src/main.jsx` کل درخت برنامه را پوشش می‌دهد تا خطاهای رندر به صفحه سفید منجر نشوند. همچنین رویداد `vite:preloadError` با محافظ زمانی (حداکثر یک رفرش در ۱۰ ثانیه ذخیره‌شده در `sessionStorage`) در صورت منقضی شدن فایل‌های هش‌شده قدیمی پس از یک Deploy جدید، صفحه را به نسخه تازه می‌رساند.
-- **`vercel.json`:** شامل ریجن ثابت توابع Serverless `"regions": ["fra1"]` (فرانکفورت `eu-central-1`، نزدیک خوشه TiDB فعلی و سازگار با محدودیت تک‌ریجن پلن Hobby)، ریرایت SPA برای مسیرهای غیر `/api/` به `/index.html`، هدرهای امنیتی سراسری (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) و کش `immutable` برای است‌های `/assets/` است. هیچ CSP سراسری هاردکدشده وجود ندارد.
+- **`vercel.json`:** شامل ریجن ثابت توابع Serverless `"regions": ["fra1"]` (فرانکفورت `eu-central-1`، نزدیک خوشه TiDB فعلی و سازگار با محدودیت تک‌ریجن پلن Hobby)، ریرایت `/sitemap.xml` به `/api/sitemap` (قبل از ریرایت SPA)، ریرایت SPA برای مسیرهای غیر `/api/` به `/index.html`، هدر اختصاصی `X-Robots-Tag` و `Cache-Control: no-store` برای `/admin`، هدرهای امنیتی سراسری (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) و کش `immutable` برای است‌های `/assets/` است. هیچ CSP سراسری هاردکدشده وجود ندارد.
 - **دوربین کمپین (`worldEngine.js`):** کلیک روی زمین جزیره (`focusIslandView`)، دکمه Explore (`focusIsland`) و دکمه خانه (`focusUserIsland`) همگی از یک تابع مشترک `focusIslandView(isl)` با سطح زوم `min(1.2, width / 420)` و مرکزیت `y - 60` استفاده می‌کنند تا بزرگ‌نمایی همه مسیرها یکسان باشد؛ فقط وقتی کاربر جزیره‌ای ندارد، دکمه خانه به نمای کلی (`homeZoom()`) برمی‌گردد.
+
+### ۳.۸. پنل مدیریت پورتفولیو و لایه داده زنده پروژه‌ها (`0.18.0`)
+
+این زیرسیستم به مدیر اجازه می‌دهد بدون دستکاری کد و بدون نیاز به Deploy جدید، پروژه‌ها را مدیریت کند؛ در عین حال در هر شرایطی پایداری سایت عمومی حفظ می‌شود:
+
+- **تفکیک کامل دامنه‌ها در دیتابیس مشترک:**
+  - همان خوشه TiDB/MySQL و همان Pool کش‌شده (`getPool()` در `api/gt/_lib/db.js`) استفاده می‌شود، اما سه جدول مجزا بدون هیچ `FOREIGN KEY` به جداول کمپین ساخته می‌شوند:
+    1. `portfolio_projects`: ستون‌های snake_case (`slug` با `UNIQUE KEY`, `title`, `category`, `image_url`, `full_image_url`, `scroll_image_url`, `video_url`, `hover_start`, `hover_end`, `client`, `year`, `services` JSON-متنی, `description`, `tags`, `external_url`, `placeholder`, `is_published`, `sort_order`, `created_at`, `updated_at` به همراه ایندکس مرکب `(is_published, sort_order, id)`). در API به آبجکت camelCase تبدیل می‌شود (`image`, `fullImage`, `scrollImage`, `video`, `hoverClip`, `published`, `sortOrder`, `updatedAt`).
+    2. `portfolio_meta`: جدول کلید-مقدار برای ثبت مارکر یک‌باره سید (`meta_key = 'default_seed_v1'`).
+    3. `admin_login_attempts`: شمارنده تلاش‌های ناموفق ورود مدیر با کلید هش‌شده (`rl_key`) و `reset_at` برای قفل دائمی بین اینستنس‌های Serverless.
+- **سید یک‌باره و توکن‌های `builtin:<slug>`:**
+  - `SEED_PROJECTS` در `api/admin/_lib/seedProjects.js` شامل ۱۴ ردیف (۱۰ پروژه واقعی + ۴ پروژه `placeholder: true`) است. برای فیلدهای مدیا پروژه‌های داخلی، توکن `builtin:<slug>` ذخیره می‌شود تا وابسته به نام هش‌شده فایل‌ها در باندل نشود.
+  - `resolveBuiltinProjects(list, builtinProjects)` در `src/lib/projectsRuntime.js` توکن `builtin:` را **به تفکیک نام فیلد** (`image`، `fullImage`، `scrollImage` یا `video`) به URL هش‌شده واقعی است‌های باندل فعلی تبدیل می‌کند. اگر فیلد خاصی در است‌های محلی وجود نداشته باشد خالی می‌شود (برای `image` به کاور پیش‌فرض fallback می‌شود).
+  - سید خودکار فقط با اجرای موفق `INSERT IGNORE INTO portfolio_meta ('default_seed_v1')` (درون تراکنش) و فقط وقتی `affectedRows > 0` باشد انجام می‌شود. بنابراین اگر مدیر تمام پروژه‌ها را پاک کند، هرگز خودکار برنمی‌گردند؛ بازیابی فقط با دکمه صریح **Restore Defaults** (`POST /api/admin/restore`) و آن هم فقط برای اسلاگ‌های حذف‌شده (`INSERT IGNORE`) انجام می‌شود و پروژه‌های ویرایش‌شده دست‌نخورده می‌مانند.
+- **احراز هویت مجزا از `gt_session`:**
+  - کوکی `rok_admin` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` در پروداکشن، ۸ ساعته) با کلید `ADMIN_JWT_SECRET` (در صورت تنظیم و طول ≥ ۳۲) یا HMAC-SHA256 مشتق‌شده از `JWT_SECRET` با پیام `"rok-studio:admin-session-jwt:v1"` امضا می‌شود و دارای `issuer: "rok-studio"`, `audience: "rok-admin"`, `sub: "admin"`, `role: "admin"` است. هم `getAdminSession` و هم `getAuthUser` کلایم‌های اختصاصی خود را بررسی می‌کنند، بنابراین توکن‌ها به هیچ وجه قابل جابه‌جایی بین دو دامنه نیستند.
+- **لایه کلاینت عمومی (بدون پرش بصری و مقاوم در برابر قطعی):**
+  - `projectsStore.js`: یک استور خارجی ساده با `useSyncExternalStore` (هوک `useProjects`) است. Snapshot اولیه فهرست استاتیک `src/data/projects.js` است تا اولین فریم دقیقاً مثل قبل رندر شود.
+  - `ensureProjectsLoaded()` با کش `sessionStorage` (TTL ‏۶۰ ثانیه، حداقل فاصله ۲۰ ثانیه بین درخواست‌ها و تایم‌اوت ۸ ثانیه‌ای `AbortController`) `/api/projects` را می‌خواند؛ پاسخ موفق با `resolveBuiltinProjects` نرمال می‌شود و فهرست را جایگزین می‌کند. در صورت `503` یا خطای شبکه، داده استاتیک باقی می‌ماند.
+  - `invalidateProjectsCache()` پس از هر عملیات موفق در پنل مدیر فراخوانی می‌شود تا بازگشت به سایت عمومی در همان نشست بلافاصله تغییرات تازه را ببیند.
+  - `Work.jsx`، `ProjectDetail.jsx` و ناوبری Next/Prev (`ProjectPortalNav`) همگی از `useProjects()` تغذیه می‌شوند و برای حالت خالی (`count === 0`) یا تک‌پروژه‌ای (`count === 1`) محافظت‌شده‌اند.
+- **رابط کاربری پنل (`src/components/admin/` و `src/pages/Admin.jsx`):**
+  - کاملاً هم‌سبک سایت (`#050508`/`#0a0a10` و فیروزه‌ای `#67E8F9`، فونت‌های موجود و انیمیشن‌های ملایم Framer Motion، متن‌ها و رابط به زبان انگلیسی) و بدون لود هیچ تصویر یا اسکریپت خارجی غیرضروری.
+  - `ProjectForm.jsx` تمام فیلدها (از جمله تصویر کاور، تصویر کامل، تصویر اسکرول دیوار، ویدیو، بازه هاور `hoverClip`، کارفرما، سال، دسته‌بندی، خدمات، تگ‌ها، لینک بیرونی، `placeholder` و `published`) را با اعتبارسنجی کلاینت + نمایش خطاهای فیلدی سرور و ساخت خودکار slug پشتیبانی می‌کند.
+  - `MediaField.jsx` امکان آپلود فایل با نوار درصد پیشرفت (`upload()` از `@vercel/blob/client` با اتصال به `/api/admin/upload`)، چسباندن آدرس `https://`، و بازگردانی به است دارای `builtin:<slug>` را دارد. اگر `features.blobConfigured` مقدار `false` باشد، دکمه آپلود غیرفعال شده و پیام راهنمای اتصال Blob نمایش داده می‌شود.
 
 ---
 
 ## ۴. 🚀 راهنمای گام‌به‌گام توسعه (How-to Guide)
 
 ### ۴.۱. اضافه کردن یک پروژه جدید به پورتفولیو
-برای افزودن کار جدید، نیازی به دستکاری کدهای کامپوننت نیست:
+**روش پیشنهادی (بدون تغییر کد و بدون Deploy — از نسخه `0.18.0`):**
+1. وارد مسیر `/admin` شوید و با نام کاربری و رمز مدیر لاگین کنید (پیکربندی متغیرهای محیطی و Blob در `README.md` بخش «راه‌اندازی پنل مدیریت پورتفولیو» توضیح داده شده است).
+2. دکمه **+ New Project** را بزنید، فیلدهای پروژه (عنوان، دسته‌بندی، شرح، تصاویر/ویدیو آپلودی یا لینک `https://`، خدمات، تگ‌ها و ...) را پر کنید و ذخیره کنید.
+3. پروژه بلافاصله (در چند ثانیه با کش ۱۵ ثانیه‌ای CDN و کش حداکثر ۶۰ ثانیه‌ای مرورگر) در موارد زیر ظاهر می‌شود:
+   - دیواره سه‌بعدی متحرک در صفحه اصلی (`DriftWall`)
+   - سیستم ناوبری پرتال در گوشه صفحات (`ProjectPortalNav`)
+   - صفحه اختصاصی کیس‌استادی در آدرس `/projects/<slug>`
+   - سایت‌مپ پویا `/sitemap.xml` (به صورت خودکار، مشروط به منتشر بودن و نبودن پرچم `placeholder`)
+4. برای تغییر ترتیب از دکمه‌های ↑ و ↓ در لیست پنل استفاده کنید؛ برای پنهان کردن موقت بدون حذف، دکمه **Hide** را بزنید. لینک مستقیم صفحه جزئیات پروژه‌های پنهان از لیست عمومی در دسترس نیست چون در `useProjects` نیستند.
+
+**روش جایگزین دستی (ویرایش داده پایه استاتیک فالبک در کد):**
+اگر بخواهید داده پایه استاتیک باندل (`src/data/projects.js`) را هم به عنوان فالبک آفلاین به‌روز نگه دارید:
 1. تصویر پروژه را ترجیحاً با فرمت مدرن `.webp` و ویدیوی تیزر را با فرمت `.mp4` در مسیر `src/assets/projects/` قرار دهید.
-2. فایل `src/data/projects.js` را باز کرده و یک آبجکت جدید طبق ساختار زیر به آرایه `projects` اضافه کنید:
+2. فایل `src/data/projects.js` را باز کرده و یک آبجکت جدید طبق ساختار زیر به آرایه `projects` اضافه کنید و پروژه را Deploy کنید:
 
 ```javascript
 {
@@ -223,18 +289,14 @@ flowchart TD
   video: videoMp4,                    // (اختیاری) فایل ویدیوی باکیفیت برای پلیر کیس‌استادی
   hoverClip: { start: 1, end: 4 },    // (اختیاری) ثانیه شروع و پایان کلیپ هاور در دیواره
   client: "Client Name",              // نام کارفرما
-  year: "2025",                       // سال اجرای پروژه
+  year: "2026",                       // سال اجرای پروژه
   services: ["Art Direction", "UI/UX", "3D Motion"],
   description: "توضیح کامل فلسفه خلق پروژه و اهداف بصری...",
   tags: ["Figma", "React", "WebGL", "Cinema4D"],
   externalUrl: "https://example.com", // (اختیاری) لینک وب‌سایت زنده
 }
 ```
-3. پروژه شما به صورت خودکار در موارد زیر ظاهر می‌شود:
-   - دیواره سه‌بعدی متحرک در صفحه اصلی (`DriftWall`)
-   - سیستم ناوبری پرتال در گوشه صفحات (`ProjectPortalNav`)
-   - صفحه اختصاصی کیس‌استادی در آدرس `/projects/new-brand-identity`
-4. برای ایندکس شدن در موتورهای جستجو، آدرس `/projects/new-brand-identity` را هم به صورت دستی به `public/sitemap.xml` اضافه کنید. (سایت‌مپ استاتیک است و خودکار به‌روز نمی‌شود؛ پروژه‌های موقت دارای `placeholder: true` را به سایت‌مپ اضافه نکنید.)
+> **نکته:** تا زمانی که جدول `portfolio_projects` در دیتابیس ساخته نشده یا خالی است (یا API در دسترس نیست)، سایت از همین `src/data/projects.js` تغذیه می‌کند. پس از ساخته شدن جدول و سید اولیه، منبع اصلی داده زنده همان دیتابیس است.
 
 ### ۴.۲. اضافه کردن عضو جدید به تیم
 1. عکس پرتره عضو جدید را به پوشه `src/assets/` اضافه کنید.
@@ -294,5 +356,6 @@ npm run preview
 - `contact.test.mjs`: تبدیل ارقام فارسی و عربی، حذف CRLF از نام، Honeypot و تله زمانی، و اجرای واقعی هندلر `api/contact.js` با اطمینان کامل از عدم ارسال ایمیل (در تست‌ها متغیرهای `GMAIL_*` همیشه حذف می‌شوند و هیچ اتصال SMTP برقرار نمی‌شود).
 - `handlers.test.mjs`: تست هندلرهای واقعی API با `req`/`res` ماک (بدون شبکه و بدون اتصال دیتابیس واقعی) برای کدهای وضعیت `405`, `503`, `400`, `401` (از جمله `401` برای `view` بدون ورود)، هدرهای `Cache-Control`, کوکی خروج و رد `planet` غیرمجاز.
 - `views.test.mjs`: تست منطق و هندلر بازدید یکتا با Pool/Connection ساختگی در حافظه (بدون هیچ اتصال شبکه‌ای): ثبت دقیقاً یک بار برای هر کاربر حتی با کلیک پیاپی و درخواست‌های هم‌زمان، عدم شمارش صاحب درخت و ناشناس‌ها، `commit`/`rollback`/`release` صحیح تراکنش، کش ساخت جدول و عدم افزایش کورکورانه شمارنده در صورت نبود مجوز `CREATE TABLE`.
+- `admin.test.mjs` (۲۰ تست): اعتبارسنجی کامل ورودی‌های پروژه و URLهای مدیا (رد `javascript:`، `data:`، `http:`، `//` و credential URLها)، جداسازی کامل JWT/کوکی مدیر از `gt_session`، قفل ورود در حافظه و دیتابیس ساختگی، چرخه حیات کامل CRUD/سید یک‌باره/پنهان‌سازی/بازچینی تراکنشی/حذف و Restore (بدون بازنویسی ویرایش‌های مدیر) با Pool ساختگی در حافظه، امنیت صدور توکن آپلود Blob و اعتبارسنجی فرمت/مسیر، فالبک `503 no-store` مسیر عمومی `/api/projects`، سایت‌مپ پویا و تطابق DDLهای `schema.sql` با کد و پیکربندی `vercel.json` و `robots.txt` و توابع خالص `projectsRuntime.js`.
 
 > **اصل توسعه در استودیو رُک:** قبل از هر کامیت و پوش به برنچ `main`، اجرای دستور `npm run check` اجباری است و خروجی باید کاملاً بدون خطا و اخطار (0 errors, 0 warnings) باشد.
