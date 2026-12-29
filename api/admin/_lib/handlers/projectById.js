@@ -1,11 +1,11 @@
-import { guardAdminRequest, parseJsonBody, requirePortfolioDb } from "../_lib/http.js";
+import { guardAdminRequest, parseJsonBody, requirePortfolioDb } from "../http.js";
 import {
   ensurePortfolioSchema,
   listAllAdminProjects,
   getProjectRowById,
   updateProjectRow,
-} from "../_lib/portfolioDb.js";
-import { parseProjectId, validateProjectPayload } from "../_lib/validation.js";
+} from "../portfolioDb.js";
+import { parseProjectId, validateProjectPayload } from "../validation.js";
 
 /**
  * PUT    /api/admin/projects/:id → ویرایش کامل پروژه

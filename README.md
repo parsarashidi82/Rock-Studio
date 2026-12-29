@@ -5,7 +5,7 @@
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
 - **پنل مدیریت پورتفولیو (مخفی از نوبار، `noindex`):** <https://rock-studio-mu.vercel.app/admin>
-- **نسخه فعلی:** `0.18.0`
+- **نسخه فعلی:** `0.18.1`
 
 ---
 
@@ -109,14 +109,9 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 │   ├── contact.js                # ارسال ایمیل فرم تماس (Gmail SMTP، Rate Limit، Honeypot، ضد Header Injection)
 │   ├── projects.js               # GET /api/projects — لیست عمومی پروژه‌های منتشرشده (فقط خواندنی)
 │   ├── sitemap.js                # GET /sitemap.xml — سایت‌مپ پویا بر اساس پروژه‌های منتشر و غیر-placeholder
-│   ├── admin/                    # APIهای پنل مدیریت پورتفولیو (محافظت‌شده با نشست rok_admin و CSRF)
-│   │   ├── _lib/                 # auth, http, validation, portfolioDb, loginGuard, seedProjects
-│   │   ├── auth/                 # login.js, logout.js, me.js
-│   │   ├── projects.js           # GET لیست کامل مدیر / POST ساخت پروژه
-│   │   ├── projects/[id].js      # PUT ویرایش کامل / DELETE حذف پروژه
-│   │   ├── reorder.js            # POST /api/admin/reorder — بازچینی اتمیک ترتیب نمایش
-│   │   ├── restore.js            # POST /api/admin/restore — بازیابی پیش‌فرض‌های حذف‌شده (INSERT IGNORE)
-│   │   └── upload.js             # POST /api/admin/upload — صدور توکن Client Upload به Vercel Blob
+│   ├── admin.js                  # تابع واحد روتر /api/admin/* (همه مسیرهای مدیر در یک تابع Serverless؛ سازگار با سقف ۱۲ تابع پلن Hobby)
+│   ├── admin/_lib/               # ماژول‌های داخلی مدیر (auth, http, validation, portfolioDb, loginGuard, seedProjects — تابع جدا نیستند)
+│   │   └── handlers/             # هندلرهای login, logout, me, projects, projectById, reorder, restore, upload
 │   └── gt/                       # APIهای کمپین Growing Together
 │       ├── _lib/                 # منطق خالص و ماژول‌های مشترک (auth, db, campaign, pixelArt, rateLimit, validation, views, contactGuard)
 │       ├── auth/                 # register, login, logout, me
@@ -148,7 +143,7 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 | `npm run dev` | اجرای Vite (فقط فرانت‌اند) |
 | `npx vercel dev` | اجرای هم‌زمان فرانت‌اند و توابع `/api` به‌صورت محلی |
 | `npm run lint` | بررسی ESLint روی کدهای مرورگر، سرور و تست‌ها (بدون خطا و هشدار) |
-| `npm test` | اجرای ۶۹ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
+| `npm test` | اجرای ۷۰ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
 | `npm run build` | بیلد پروداکشن فرانت‌اند در پوشه `dist/` |
 | `npm run check` | اجرای کامل و پشت‌سرهم `lint` + `test` + `build` (پیش از هر کامیت اجرا شود) |
 | `npm run preview` | مشاهده محلی بیلد نهایی |

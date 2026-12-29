@@ -1,6 +1,6 @@
 import { handleUpload } from "@vercel/blob/client";
-import { guardAdminRequest, parseJsonBody } from "./_lib/http.js";
-import { getAdminSession } from "./_lib/auth.js";
+import { guardAdminRequest, parseJsonBody } from "../http.js";
+import { getAdminSession } from "../auth.js";
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"];
 const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];

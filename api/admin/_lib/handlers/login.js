@@ -4,17 +4,17 @@ import {
   signAdminToken,
   setAdminCookie,
   isSameOriginRequest,
-} from "../_lib/auth.js";
-import { setNoStoreHeaders, parseJsonBody } from "../_lib/http.js";
-import { ensurePortfolioSchema } from "../_lib/portfolioDb.js";
+} from "../auth.js";
+import { setNoStoreHeaders, parseJsonBody } from "../http.js";
+import { ensurePortfolioSchema } from "../portfolioDb.js";
 import {
   loginRateKeys,
   checkDbLoginLock,
   recordDbLoginFailure,
   clearDbLoginFailures,
-} from "../_lib/loginGuard.js";
-import { checkRateLimit } from "../../gt/_lib/rateLimit.js";
-import { isDbConfigured, getPool } from "../../gt/_lib/db.js";
+} from "../loginGuard.js";
+import { checkRateLimit } from "../../../gt/_lib/rateLimit.js";
+import { isDbConfigured, getPool } from "../../../gt/_lib/db.js";
 
 /**
  * POST /api/admin/auth/login

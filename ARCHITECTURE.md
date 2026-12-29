@@ -1,6 +1,6 @@
 # 🏛️ راهنمای جامع معماری نرم‌افزار و توسعه استودیو رُک (Rok Studio Architecture Guide)
 
-> **نسخه معماری:** `0.18.0`  
+> **نسخه معماری:** `0.18.1`  
 > **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (Node 24), TiDB Cloud / MySQL, Vercel Blob  
 > **پالت اختصاصی:** مشکی سایبری عمیق (`#050508`) و فیروزه‌ای الکتریک نئونی (`#67E8F9`)
 
@@ -16,14 +16,9 @@ Rock-Studio/
 │   ├── contact.js                # POST /api/contact — ارسال ایمیل Gmail SMTP با Honeypot و Rate Limit
 │   ├── projects.js               # GET /api/projects — فهرست عمومی پروژه‌های منتشر (بدون DDL/سید)
 │   ├── sitemap.js                # GET /sitemap.xml — سایت‌مپ XML پویا با fallback امن
-│   ├── admin/                    # بک‌اند پنل مدیریت پورتفولیو (کاملاً مجزا از کاربران کمپین)
-│   │   ├── _lib/                 # auth.js, http.js, validation.js, portfolioDb.js, loginGuard.js, seedProjects.js
-│   │   ├── auth/                 # login.js, logout.js, me.js
-│   │   ├── projects.js           # GET /api/admin/projects و POST /api/admin/projects
-│   │   ├── projects/[id].js      # PUT و DELETE /api/admin/projects/:id
-│   │   ├── reorder.js            # POST /api/admin/reorder (تراکنش اتمیک ترتیب نمایش)
-│   │   ├── restore.js            # POST /api/admin/restore (INSERT IGNORE اسلاگ‌های غایب)
-│   │   └── upload.js             # POST /api/admin/upload (صدور Client Upload Token برای Vercel Blob)
+│   ├── admin.js                  # تابع واحد روتر /api/admin/* (تمام آدرس‌های مدیر در یک Serverless Function)
+│   ├── admin/_lib/               # کد داخلی مدیر — پوشه‌های `_lib` توسط Vercel تابع محسوب نمی‌شوند (auth, http, portfolioDb, ...)
+│   │   └── handlers/             # login.js, logout.js, me.js, projects.js, projectById.js, reorder.js, restore.js, upload.js
 │   └── gt/                       # APIهای کمپین Growing Together
 │       ├── _lib/                 # auth.js, campaign.js, db.js, pixelArt.js, rateLimit.js, validation.js, views.js, contactGuard.js
 │       ├── auth/                 # register.js, login.js, logout.js, me.js
@@ -44,7 +39,7 @@ Rock-Studio/
 │   │   ├── common/               # ابزارهای عمومی مشترک میان روت‌ها (ScrollToTop, ErrorBoundary)
 │   │   ├── layouts/              # پوسته‌های سراسری سایت (Navbar چسبان و دراور موبایل)
 │   │   ├── ui/                   # افکت‌های پایه‌ای کانواس و شیدرها (باران داده دیجیتال DataRain)
-│   │   └── features/             # ماژول‌های تفکیک‌شده بخش‌های اصلی سایت
+│   │   ├── features/             # ماژول‌های تفکیک‌شده بخش‌های اصلی سایت
 │   │       ├── Hero/             # سکشن ورودی، واگرایی حروف ScatterLetter و متن سایبری TechText
 │   │       ├── Statement/        # بیانیه مانیفست با افکت محو و آشکار شدن کاراکتر به کاراکتر
 │   │       ├── Story/            # عکاسی آنالوگ و اسپات‌لایت تعاملی ۳ هم‌بنیان‌گذار
@@ -231,10 +226,11 @@ flowchart TD
 - **پروژه‌های موقت (`placeholder: true`):** پروژه‌هایی که هنوز تصاویر واقعی ندارند و از `picsum.photos` استفاده می‌کنند در UI باقی می‌مانند ولی با متا `noindex, follow` در `ProjectDetail.jsx` از ایندکس شدن خارج می‌شوند و در سایت‌مپ پویا (`api/sitemap.js` روی مسیر `/sitemap.xml`) هم قرار نمی‌گیرند. فایل استاتیک قدیمی `public/sitemap.xml` حذف شده است تا فایل استاتیک هرگز قبل از rewrite روی خروجی پویا اولویت پیدا نکند.
 - **پنل مدیر (`/admin`) و `noindex` چهارلایه:** (۱) متا `noindex, nofollow` و حذف canonical در `Admin.jsx`؛ (۲) هدر `X-Robots-Tag: noindex, nofollow` در `vercel.json` برای `/admin`؛ (۳) هدر `X-Robots-Tag: noindex, nofollow` در تمام پاسخ‌های `/api/admin/*`؛ (۴) `Disallow: /admin` در `public/robots.txt`. مسیر `/admin` با `React.lazy` بارگذاری می‌شود و هیچ لینکی از نوبار یا صفحات عمومی به آن داده نمی‌شود؛ در این مسیر `DataRain`، پیش‌بارگذار تصاویر و `ensureProjectsLoaded` غیرفعال می‌شوند تا پنل سبک و سریع بماند.
 - **ErrorBoundary و بازیابی چانک‌ها:** `ErrorBoundary` در `src/main.jsx` کل درخت برنامه را پوشش می‌دهد تا خطاهای رندر به صفحه سفید منجر نشوند. همچنین رویداد `vite:preloadError` با محافظ زمانی (حداکثر یک رفرش در ۱۰ ثانیه ذخیره‌شده در `sessionStorage`) در صورت منقضی شدن فایل‌های هش‌شده قدیمی پس از یک Deploy جدید، صفحه را به نسخه تازه می‌رساند.
-- **`vercel.json`:** شامل ریجن ثابت توابع Serverless `"regions": ["fra1"]` (فرانکفورت `eu-central-1`، نزدیک خوشه TiDB فعلی و سازگار با محدودیت تک‌ریجن پلن Hobby)، ریرایت `/sitemap.xml` به `/api/sitemap` (قبل از ریرایت SPA)، ریرایت SPA برای مسیرهای غیر `/api/` به `/index.html`، هدر اختصاصی `X-Robots-Tag` و `Cache-Control: no-store` برای `/admin`، هدرهای امنیتی سراسری (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) و کش `immutable` برای است‌های `/assets/` است. هیچ CSP سراسری هاردکدشده وجود ندارد.
+- **`vercel.json`:** شامل ریجن ثابت توابع Serverless `"regions": ["fra1"]` (فرانکفورت `eu-central-1`، نزدیک خوشه TiDB فعلی و سازگار با محدودیت تک‌ریجن پلن Hobby)، ریرایت `/sitemap.xml` به `/api/sitemap`، ریرایت `/api/admin/:path*` به `/api/admin?__path=:path*` (مسیریابی همه اندپوینت‌های مدیر به یک تابع واحد `api/admin.js`)، ریرایت SPA برای مسیرهای غیر `/api/` به `/index.html`، هدر اختصاصی `X-Robots-Tag` و `Cache-Control: no-store` برای `/admin`، هدرهای امنیتی سراسری (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) و کش `immutable` برای است‌های `/assets/` است. هیچ CSP سراسری هاردکدشده وجود ندارد.
+- **محدودیت ۱۲ تابع Serverless در پلن Hobby (بسیار مهم هنگام افزودن API جدید):** پروژه‌های بدون فریمورک (غیر Next.js/SvelteKit) در پلن Hobby Vercel حداکثر **۱۲ تابع Serverless** به ازای هر Deployment می‌توانند داشته باشند. در نسخه `0.18.0` وجود ۱۰ فایل جدید زیر `api/` تعداد توابع را به ۱۸ رساند و بیلد Vercel متوقف شد؛ در `0.18.1` همه مسیرهای `/api/admin/*` به یک تابع واحد (`api/admin.js`) منتقل شدند و هندلرها به `api/admin/_lib/handlers/` رفتند (پوشه‌های `_lib` در شمارش توابع حساب نمی‌شوند). تعداد کل توابع فعلی پروژه **۱۱ عدد** است: `contact`, `projects`, `sitemap`, `admin` و ۷ تابع کمپین GT. تست خودکار در `admin.test.mjs` تعداد فایل‌های تابع در `api/` را همیشه ≤ ۱۲ بررسی می‌کند تا این خطای بیلد هرگز تکرار نشود. روتر `admin.js` زیرمسیر را از `req.query.__path` (ست‌شده توسط rewrite) یا `req.url` می‌خواند، برای `projects/:id` شناسه را در `req.query.id` قرار می‌دهد، مسیرهای ناشناس/حاوی `..` یا `//` یا کاراکترهای خطرناک را با `404` و هدرهای `no-store` و `X-Robots-Tag: noindex, nofollow` پاسخ می‌دهد، و هیچ مسیر `/api/admin/*` به `index.html` (SPA) سقوط نمی‌کند.
 - **دوربین کمپین (`worldEngine.js`):** کلیک روی زمین جزیره (`focusIslandView`)، دکمه Explore (`focusIsland`) و دکمه خانه (`focusUserIsland`) همگی از یک تابع مشترک `focusIslandView(isl)` با سطح زوم `min(1.2, width / 420)` و مرکزیت `y - 60` استفاده می‌کنند تا بزرگ‌نمایی همه مسیرها یکسان باشد؛ فقط وقتی کاربر جزیره‌ای ندارد، دکمه خانه به نمای کلی (`homeZoom()`) برمی‌گردد.
 
-### ۳.۸. پنل مدیریت پورتفولیو و لایه داده زنده پروژه‌ها (`0.18.0`)
+### ۳.۸. پنل مدیریت پورتفولیو و لایه داده زنده پروژه‌ها (`0.18.0` / روتر یکپارچه از `0.18.1`)
 
 این زیرسیستم به مدیر اجازه می‌دهد بدون دستکاری کد و بدون نیاز به Deploy جدید، پروژه‌ها را مدیریت کند؛ در عین حال در هر شرایطی پایداری سایت عمومی حفظ می‌شود:
 
@@ -356,6 +352,6 @@ npm run preview
 - `contact.test.mjs`: تبدیل ارقام فارسی و عربی، حذف CRLF از نام، Honeypot و تله زمانی، و اجرای واقعی هندلر `api/contact.js` با اطمینان کامل از عدم ارسال ایمیل (در تست‌ها متغیرهای `GMAIL_*` همیشه حذف می‌شوند و هیچ اتصال SMTP برقرار نمی‌شود).
 - `handlers.test.mjs`: تست هندلرهای واقعی API با `req`/`res` ماک (بدون شبکه و بدون اتصال دیتابیس واقعی) برای کدهای وضعیت `405`, `503`, `400`, `401` (از جمله `401` برای `view` بدون ورود)، هدرهای `Cache-Control`, کوکی خروج و رد `planet` غیرمجاز.
 - `views.test.mjs`: تست منطق و هندلر بازدید یکتا با Pool/Connection ساختگی در حافظه (بدون هیچ اتصال شبکه‌ای): ثبت دقیقاً یک بار برای هر کاربر حتی با کلیک پیاپی و درخواست‌های هم‌زمان، عدم شمارش صاحب درخت و ناشناس‌ها، `commit`/`rollback`/`release` صحیح تراکنش، کش ساخت جدول و عدم افزایش کورکورانه شمارنده در صورت نبود مجوز `CREATE TABLE`.
-- `admin.test.mjs` (۲۰ تست): اعتبارسنجی کامل ورودی‌های پروژه و URLهای مدیا (رد `javascript:`، `data:`، `http:`، `//` و credential URLها)، جداسازی کامل JWT/کوکی مدیر از `gt_session`، قفل ورود در حافظه و دیتابیس ساختگی، چرخه حیات کامل CRUD/سید یک‌باره/پنهان‌سازی/بازچینی تراکنشی/حذف و Restore (بدون بازنویسی ویرایش‌های مدیر) با Pool ساختگی در حافظه، امنیت صدور توکن آپلود Blob و اعتبارسنجی فرمت/مسیر، فالبک `503 no-store` مسیر عمومی `/api/projects`، سایت‌مپ پویا و تطابق DDLهای `schema.sql` با کد و پیکربندی `vercel.json` و `robots.txt` و توابع خالص `projectsRuntime.js`.
+- `admin.test.mjs` (۲۱ تست): اعتبارسنجی کامل ورودی‌های پروژه و URLهای مدیا (رد `javascript:`، `data:`، `http:`، `//` و credential URLها)، جداسازی کامل JWT/کوکی مدیر از `gt_session`، قفل ورود در حافظه و دیتابیس ساختگی، چرخه حیات کامل CRUD/سید یک‌باره/پنهان‌سازی/بازچینی تراکنشی/حذف و Restore (بدون بازنویسی ویرایش‌های مدیر) با Pool ساختگی در حافظه، امنیت صدور توکن آپلود Blob و اعتبارسنجی فرمت/مسیر، فالبک `503 no-store` مسیر عمومی `/api/projects`، سایت‌مپ پویا و تطابق DDLهای `schema.sql` با کد و پیکربندی `vercel.json` و `robots.txt` و توابع خالص `projectsRuntime.js`.
 
 > **اصل توسعه در استودیو رُک:** قبل از هر کامیت و پوش به برنچ `main`، اجرای دستور `npm run check` اجباری است و خروجی باید کاملاً بدون خطا و اخطار (0 errors, 0 warnings) باشد.

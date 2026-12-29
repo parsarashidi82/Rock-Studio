@@ -1,5 +1,5 @@
-import { clearAdminCookie } from "../_lib/auth.js";
-import { setNoStoreHeaders } from "../_lib/http.js";
+import { clearAdminCookie } from "../auth.js";
+import { setNoStoreHeaders } from "../http.js";
 
 /**
  * POST /api/admin/auth/logout

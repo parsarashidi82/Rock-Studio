@@ -1,9 +1,9 @@
-import { guardAdminRequest, requirePortfolioDb } from "./_lib/http.js";
+import { guardAdminRequest, requirePortfolioDb } from "../http.js";
 import {
   ensurePortfolioSchema,
   insertSeedProjects,
   listAllAdminProjects,
-} from "./_lib/portfolioDb.js";
+} from "../portfolioDb.js";
 
 /**
  * POST /api/admin/restore

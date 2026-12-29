@@ -6,6 +6,10 @@
       "destination": "/api/sitemap"
     },
     {
+      "source": "/api/admin/:path*",
+      "destination": "/api/admin?__path=:path*"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

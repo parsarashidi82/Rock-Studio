@@ -1,4 +1,4 @@
-import { guardAdminRequest, parseJsonBody, requirePortfolioDb } from "./_lib/http.js";
+import { guardAdminRequest, parseJsonBody, requirePortfolioDb } from "../http.js";
 import {
   ensurePortfolioSchema,
   seedDefaultsOnce,
@@ -6,8 +6,8 @@ import {
   getNextSortOrder,
   insertProjectRow,
   getProjectRowById,
-} from "./_lib/portfolioDb.js";
-import { validateProjectPayload } from "./_lib/validation.js";
+} from "../portfolioDb.js";
+import { validateProjectPayload } from "../validation.js";
 
 /**
  * GET  /api/admin/projects  → لیست همه پروژه‌ها (شامل پیش‌نویس/پنهان) به ترتیب نمایش

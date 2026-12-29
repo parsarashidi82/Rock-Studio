@@ -38,14 +38,15 @@ import {
 import { getAuthUser, signSessionToken } from "../api/gt/_lib/auth.js";
 import { resetRateLimits } from "../api/gt/_lib/rateLimit.js";
 
-import loginHandler from "../api/admin/auth/login.js";
-import logoutHandler from "../api/admin/auth/logout.js";
-import meHandler from "../api/admin/auth/me.js";
-import adminProjectsHandler from "../api/admin/projects.js";
-import adminProjectByIdHandler from "../api/admin/projects/[id].js";
-import reorderHandler from "../api/admin/reorder.js";
-import restoreHandler from "../api/admin/restore.js";
-import uploadHandler from "../api/admin/upload.js";
+import loginHandler from "../api/admin/_lib/handlers/login.js";
+import logoutHandler from "../api/admin/_lib/handlers/logout.js";
+import meHandler from "../api/admin/_lib/handlers/me.js";
+import adminProjectsHandler from "../api/admin/_lib/handlers/projects.js";
+import adminProjectByIdHandler from "../api/admin/_lib/handlers/projectById.js";
+import reorderHandler from "../api/admin/_lib/handlers/reorder.js";
+import restoreHandler from "../api/admin/_lib/handlers/restore.js";
+import uploadHandler from "../api/admin/_lib/handlers/upload.js";
+import adminRouter, { resolveAdminRoute } from "../api/admin.js";
 import publicProjectsHandler from "../api/projects.js";
 import sitemapHandler from "../api/sitemap.js";
 import {
@@ -1117,10 +1118,148 @@ test("schema.sql matches auto-DDL in portfolioDb and vercel/robots/public-sitema
   const xRobots = adminHeaderRule.headers.find((h) => h.key === "X-Robots-Tag");
   assert.equal(xRobots.value, "noindex, nofollow");
 
+  const adminRewrite = vercelConfig.rewrites.find((r) => r.source === "/api/admin/:path*");
+  assert.ok(adminRewrite, "vercel.json must route /api/admin/:path* to the single admin function");
+  assert.equal(adminRewrite.destination, "/api/admin?__path=:path*");
+  const spaRewriteIndex = vercelConfig.rewrites.findIndex((r) => r.source === "/((?!api/).*)");
+  assert.ok(spaRewriteIndex > vercelConfig.rewrites.indexOf(adminRewrite));
+
+  // Vercel Hobby allows at most 12 Serverless Functions per deployment (non-framework).
+  const apiDir = new URL("../api/", import.meta.url);
+  function listFunctionFiles(dirUrl) {
+    const out = [];
+    for (const entry of fs.readdirSync(dirUrl, { withFileTypes: true })) {
+      if (entry.name.startsWith("_")) continue; // Vercel ignores _-prefixed folders/files
+      const childUrl = new URL(entry.isDirectory() ? `${entry.name}/` : entry.name, dirUrl);
+      if (entry.isDirectory()) out.push(...listFunctionFiles(childUrl));
+      else if (/\.(js|mjs|ts)$/.test(entry.name)) out.push(decodeURIComponent(childUrl.pathname));
+    }
+    return out;
+  }
+  const functionFiles = listFunctionFiles(apiDir);
+  assert.ok(
+    functionFiles.length <= 12,
+    `Deployment would exceed Vercel Hobby's 12-function limit: ${functionFiles.length} functions (${functionFiles.join(", ")})`
+  );
+  assert.ok(functionFiles.some((f) => f.endsWith("/api/admin.js")));
+  assert.ok(functionFiles.filter((f) => f.includes("/api/admin/")).length === 0);
+
   const robotsTxt = fs.readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8");
   assert.match(robotsTxt, /Disallow: \/admin/);
 
   assert.equal(fs.existsSync(new URL("../public/sitemap.xml", import.meta.url)), false);
+});
+
+test("consolidated /api/admin router: routes every endpoint, forwards :id, enforces auth/CSRF and 404s unknown paths", async () => {
+  // Pure route resolution from both rewrite query (__path) and direct URL
+  assert.equal(resolveAdminRoute({ query: { __path: "auth/login" }, url: "/api/admin" })?.route, "auth/login");
+  assert.deepEqual(
+    (() => {
+      const m = resolveAdminRoute({ query: { __path: "projects/42" }, url: "/api/admin" });
+      return { route: m?.route, id: m?.id };
+    })(),
+    { route: "projects/:id", id: "42" }
+  );
+  assert.equal(resolveAdminRoute({ query: {}, url: "/api/admin/reorder?x=1" })?.route, "reorder");
+  for (const bad of ["", "../gt/auth/me", "projects/abc", "projects/1/extra", "auth/login/extra", "unknown", "projects//1", "auth\\login", "%2e%2e"]) {
+    assert.equal(resolveAdminRoute({ query: { __path: bad }, url: "/api/admin" }), null, `should reject: ${bad}`);
+  }
+
+  // Unknown routes return 404 with noindex + no-store (never fall through to HTML)
+  for (const bad of ["", "unknown", "../gt/auth/me", "projects/not-a-number"]) {
+    const { res } = mockReqRes({ method: "GET", query: { __path: bad }, url: "/api/admin" });
+    await adminRouter({ method: "GET", query: { __path: bad }, url: "/api/admin", headers: {} }, res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.headers["x-robots-tag"], "noindex, nofollow");
+    assert.equal(res.headers["cache-control"], "no-store, private");
+  }
+
+  // Anonymous requests via rewrite-style __path and via direct URL both get 401 before touching DB
+  {
+    const { req, res } = mockReqRes({ method: "GET", query: { __path: "projects" }, url: "/api/admin?__path=projects" });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.headers["x-robots-tag"], "noindex, nofollow");
+  }
+  {
+    const { req, res } = mockReqRes({ method: "GET", query: {}, url: "/api/admin/projects" });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 401);
+  }
+
+  // CSRF check still runs inside login handler when routed
+  {
+    const { req, res } = mockReqRes({
+      method: "POST",
+      query: { __path: "auth/login" },
+      url: "/api/admin?__path=auth/login",
+      body: { username: "admin", password: TEST_PASSWORD },
+      headers: { origin: "https://evil.example" },
+    });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 403);
+  }
+
+  // Session status via router
+  {
+    const { req, res } = mockReqRes({ method: "GET", query: { __path: "auth/me" }, url: "/api/admin?__path=auth/me" });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.user, null);
+    assert.equal(res.body.features.adminConfigured, true);
+  }
+
+  // Full lifecycle through the single router with a fake DB pool
+  configureDb(createFakePool());
+  const auth = { cookie: adminCookieHeader() };
+
+  {
+    const { req, res } = mockReqRes({ method: "GET", query: { __path: "projects" }, url: "/api/admin?__path=projects", headers: auth });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.projects.length, 14);
+  }
+
+  // PUT /api/admin/projects/1 forwards numeric id via req.query.id
+  const seedRow = SEED_PROJECTS[0];
+  {
+    const { req, res } = mockReqRes({
+      method: "PUT",
+      query: { __path: "projects/1" },
+      url: "/api/admin?__path=projects/1",
+      headers: auth,
+      body: validPayload({ slug: seedRow.slug, title: "Hidden via Router", published: false }),
+    });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.project.id, 1);
+    assert.equal(res.body.project.title, "Hidden via Router");
+    assert.equal(res.body.project.published, false);
+  }
+
+  // Reorder route resolves to reorder handler (not projects handler)
+  {
+    const ids = Array.from({ length: 14 }, (_, i) => i + 1);
+    const { req, res } = mockReqRes({
+      method: "POST",
+      query: { __path: "reorder" },
+      url: "/api/admin?__path=reorder",
+      headers: auth,
+      body: { orderedIds: ids.reverse() },
+    });
+    await adminRouter(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.projects[0].id, 14);
+  }
+
+  // Public /api/projects reflects router changes (hidden project excluded)
+  {
+    const { req, res } = mockReqRes({ method: "GET" });
+    await publicProjectsHandler(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.ok(!res.body.projects.some((p) => p.slug === seedRow.slug));
+  }
 });
 
 test("SEED_PROJECTS shape: 10 real bundled + 4 placeholder picsum items, no imports of binary assets", () => {

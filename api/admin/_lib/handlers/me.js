@@ -1,6 +1,6 @@
-import { getAdminSession, isAdminAuthConfigured } from "../_lib/auth.js";
-import { setNoStoreHeaders } from "../_lib/http.js";
-import { isDbConfigured } from "../../gt/_lib/db.js";
+import { getAdminSession, isAdminAuthConfigured } from "../auth.js";
+import { setNoStoreHeaders } from "../http.js";
+import { isDbConfigured } from "../../../gt/_lib/db.js";
 
 /**
  * GET /api/admin/auth/me

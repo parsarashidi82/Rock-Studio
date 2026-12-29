@@ -1,6 +1,6 @@
-import { guardAdminRequest, parseJsonBody, requirePortfolioDb } from "./_lib/http.js";
-import { ensurePortfolioSchema, listAllAdminProjects } from "./_lib/portfolioDb.js";
-import { parseProjectId } from "./_lib/validation.js";
+import { guardAdminRequest, parseJsonBody, requirePortfolioDb } from "../http.js";
+import { ensurePortfolioSchema, listAllAdminProjects } from "../portfolioDb.js";
+import { parseProjectId } from "../validation.js";
 
 /**
  * POST /api/admin/reorder
