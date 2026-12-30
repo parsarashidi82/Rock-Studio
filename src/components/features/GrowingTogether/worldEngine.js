@@ -127,7 +127,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
   }
 
   function homeZoom() {
-    return Math.min(1.1, Math.max(0.4, width / 1672));
+    return Math.min(0.72, Math.max(0.3, width / 2600));
   }
 
   // سطح زوم استاندارد فوکوس روی جزیره (دقیقاً مطابق دکمه خانه ⌂ برای جزیره خود کاربر)
