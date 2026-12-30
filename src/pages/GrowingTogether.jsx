@@ -543,7 +543,7 @@ export default function GrowingTogether() {
           className="gt-account" aria-label={user ? "Account" : "Sign in"}
           onClick={() => (user ? setShowAccount(true) : setShowAuth(true))}
         >
-          <PixelSprite sprite={ACCOUNT_AVATAR} height={60} className="gt-account-avatar" style={{ borderRadius: "50%" }} />
+          <PixelSprite sprite={ACCOUNT_AVATAR} height={60} className="gt-account-avatar" />
           {user ? user.username : "Sign in"}
         </button>
       </header>
