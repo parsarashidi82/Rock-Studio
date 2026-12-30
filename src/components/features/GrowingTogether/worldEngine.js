@@ -215,6 +215,21 @@ export function createWorldEngine(canvas, callbacks = {}) {
   // Small decorative background islands: same seeded-hash grid pattern as the procedural
   // clouds, but much sparser (bigger cells + low spawn chance) so space stays uncrowded.
   // The center play area is kept clear (same guard as clouds, slightly wider).
+  // Real islands are not just points: Rok spans 1068 wide and ~1068 tall (drawn upward
+  // from its anchor), plus its label below. Keep decorative spawns out of that whole
+  // footprint (with margin), and out of the smaller footprints of the other islands,
+  // so a minor island / moon / planet never generates underneath a real island.
+  function isOverRealIsland(wx, wy) {
+    for (const isl of islands) {
+      if (isRokIsland(isl)) {
+        if (wx >= isl.x - 750 && wx <= isl.x + 750 && wy >= isl.y - 1250 && wy <= isl.y + 280) return true;
+      } else if (wx >= isl.x - 320 && wx <= isl.x + 320 && wy >= isl.y - 280 && wy <= isl.y + 260) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function drawMinorIslands() {
     if (!minorIslands.length) return;
     const MW = 1500;
@@ -234,6 +249,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
         const wx = x + (r() - 0.5) * 700;
         const wy = y + (r() - 0.5) * 520;
         if (Math.abs(wx) <= 1050 && Math.abs(wy) <= 650) continue;
+        if (isOverRealIsland(wx, wy)) continue;
         const [a, b] = scr(wx, wy);
         ctx.globalAlpha = 0.88;
         ctx.drawImage(o.canvas, a - (o.w * scale * cam.z) / 2, b - (o.h * scale * cam.z) / 2, o.w * scale * cam.z, o.h * scale * cam.z);
@@ -255,7 +271,10 @@ export function createWorldEngine(canvas, callbacks = {}) {
         r();
         if (r() < 0.12 && clouds.length) {
           const o = clouds[(r() * clouds.length) | 0];
-          const [a, b] = scr(x + (r() - 0.5) * 260, y + (r() - 0.5) * 300);
+          const wx = x + (r() - 0.5) * 260;
+          const wy = y + (r() - 0.5) * 300;
+          if (isOverRealIsland(wx, wy)) continue;
+          const [a, b] = scr(wx, wy);
           ctx.drawImage(o.canvas, a, b, o.w * cam.z, o.h * cam.z);
         }
       }
