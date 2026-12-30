@@ -1,5 +1,6 @@
-import { PAL, MINE_IMG_SRC, CLOUD_SPRITES } from "./assets";
+import { PAL } from "./assets";
 import { ROK_PALETTE, ROK_PACKED } from "./rokArt";
+import { CLOUD_LAYOUT, MINE_ISLAND, spriteCanvas } from "./sprites";
 
 function rnd(s) {
   s = ((Math.imul(s + 1, 2654435761) >>> 0) % 2147483646) + 1;
@@ -58,13 +59,7 @@ export function drawPixelSprite(ctx, art, x, y, pixelSize) {
   }
 }
 
-const SKY_LAYOUT = [
-  [0, -600, -320],
-  [1, 610, -320],
-  [2, -700, 200],
-  [2, 480, 330],
-  [2, -160, 370],
-];
+// Clouds are drawn from CLOUD_LAYOUT canvases (sprites.js).
 
 const CW = 420;
 const CH = 460;
@@ -81,16 +76,14 @@ export function createWorldEngine(canvas, callbacks = {}) {
   const ctx = canvas.getContext("2d");
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const mineImg = new Image();
-  mineImg.src = MINE_IMG_SRC;
-
-  const clouds = CLOUD_SPRITES.map(([src, x, y, w, h, f]) => {
-    const img = new Image();
-    img.src = src;
-    return { img, x, y, w, h, f };
-  })
-    .filter((o) => !o.f)
-    .slice(0, 3);
+  const mineCanvas = spriteCanvas(MINE_ISLAND);
+  const clouds = CLOUD_LAYOUT.map(([sprite, x, y, w, h]) => ({
+    canvas: spriteCanvas(sprite),
+    x,
+    y,
+    w,
+    h,
+  }));
 
   let width = 1;
   let height = 1;
@@ -225,9 +218,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
         if (r() < 0.3 && clouds.length) {
           const o = clouds[(r() * clouds.length) | 0];
           const [a, b] = scr(x + (r() - 0.5) * 260, y + (r() - 0.5) * 300);
-          if (o.img.complete && o.img.naturalWidth > 0) {
-            ctx.drawImage(o.img, a, b, o.w * cam.z, o.h * cam.z);
-          }
+          ctx.drawImage(o.canvas, a, b, o.w * cam.z, o.h * cam.z);
         }
       }
     }
@@ -269,22 +260,20 @@ export function createWorldEngine(canvas, callbacks = {}) {
 
     drawProceduralClouds();
 
-    SKY_LAYOUT.forEach(([k, X, Y]) => {
-      const o = clouds[k];
-      if (!o || !o.img.complete || o.img.naturalWidth === 0) return;
-      const [x, y] = scr(X, Y);
-      ctx.drawImage(o.img, x, y, o.w * cam.z, o.h * cam.z);
+    clouds.forEach((o) => {
+      const [x, y] = scr(o.x, o.y);
+      ctx.drawImage(o.canvas, x, y, o.w * cam.z, o.h * cam.z);
     });
 
     // جزیره‌های شناور و نام صاحبان آن‌ها (جزیره Rok آرت خودش را دارد؛ جزیره پیش‌فرض زیرش کشیده نمی‌شود)
-    if (mineImg.complete && mineImg.naturalWidth > 0) {
+    {
       for (const isl of islands) {
         if (isRokIsland(isl)) continue;
         const [x, y] = scr(isl.x - 165, isl.y);
         if (x > width || y > height || x + 330 * cam.z < 0 || y + 190 * cam.z < -200) {
           continue;
         }
-        ctx.drawImage(mineImg, x, y, 330 * cam.z, 172 * cam.z);
+        ctx.drawImage(mineCanvas, x, y, 330 * cam.z, 172 * cam.z);
         if (cam.z > 0.45) {
           ctx.fillStyle = "#fff";
           ctx.textAlign = "center";

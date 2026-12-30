@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import PixelSprite from "../components/features/GrowingTogether/PixelSprite";
 import {
-  CARD_ICON_SRC,
-  HEADER_LEAF_SRC,
-  HEADER_LOGO_SRC,
-  HEADER_TREE_SRC,
-} from "../components/features/GrowingTogether/assets";
+  CARD_ICON,
+  HEADER_LEAF,
+  HEADER_LOGO,
+  HEADER_TREE,
+} from "../components/features/GrowingTogether/sprites";
 import { createWorldEngine } from "../components/features/GrowingTogether/worldEngine";
 const PixelEditorModal = lazy(() => import("../components/features/GrowingTogether/PixelEditorModal"));
 const TreeInspectorModal = lazy(() => import("../components/features/GrowingTogether/TreeInspectorModal"));
@@ -504,11 +505,7 @@ export default function GrowingTogether() {
 
       <header className="gt-header">
         <Link to="/" className="gt-brand" aria-label="ROK Studio Home">
-          <img
-            src={HEADER_LOGO_SRC}
-            alt=""
-            style={{ height: 48, verticalAlign: "middle" }}
-          />
+          <PixelSprite sprite={HEADER_LOGO} height={48} style={{ verticalAlign: "middle" }} />
           <span>
             ROK Growing Together
             <div className="gt-brand-sub">Plant a Tree. Grow Together.</div>
@@ -518,11 +515,7 @@ export default function GrowingTogether() {
         <div className="gt-oxy">
           <div className="gt-meter">
             <div className="gt-pct">
-              <img
-                src={HEADER_LEAF_SRC}
-                alt=""
-                style={{ height: 28, borderRadius: "50%" }}
-              />
+              <PixelSprite sprite={HEADER_LEAF} height={28} style={{ borderRadius: "50%" }} />
               {(Math.floor(oxygenPct * 10) / 10).toFixed(1)}%
             </div>
             <div className="gt-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(oxygenPct)}>
@@ -534,12 +527,7 @@ export default function GrowingTogether() {
             {"\n"}
             {`Goal: ${Number(activeStage?.goalTrees || 1000).toLocaleString("en")}`}
           </div>
-          <img
-            className="gt-slogan"
-            src={HEADER_TREE_SRC}
-            alt=""
-            style={{ height: 40 }}
-          />
+          <PixelSprite sprite={HEADER_TREE} height={40} className="gt-slogan" />
         </div>
 
         <button
@@ -547,11 +535,7 @@ export default function GrowingTogether() {
           className="gt-btn gt-btn-ghost"
           onClick={() => (user ? setShowAccount(true) : setShowAuth(true))}
         >
-          <img
-            src={CARD_ICON_SRC}
-            alt=""
-            style={{ height: 34, borderRadius: "50%" }}
-          />
+          <PixelSprite sprite={CARD_ICON} height={34} style={{ borderRadius: "50%" }} />
           {user ? user.username : "Sign in"}
         </button>
       </header>
@@ -578,11 +562,7 @@ export default function GrowingTogether() {
       )}
 
       <div className="gt-card">
-        <img
-          src={CARD_ICON_SRC}
-          alt=""
-          style={{ height: 44, borderRadius: "50%" }}
-        />
+        <PixelSprite sprite={CARD_ICON} height={44} style={{ borderRadius: "50%" }} />
         <span>
           Stage {campaign.currentStage}: {activeStage?.name || "First Atmosphere"}
           <br />

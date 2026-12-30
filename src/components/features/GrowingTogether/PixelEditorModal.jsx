@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MINE_IMG_SRC, TPL } from "./assets";
+import { TPL } from "./assets";
+import { MINE_ISLAND, spriteCanvas } from "./sprites";
 import { resolveColor } from "./worldEngine";
 import { useModalA11y } from "./useModalA11y";
 
@@ -77,7 +78,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
   const colors = useMemo(() => buildPalette(), []);
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
-  const mineImgRef = useRef(null);
+  const mineImgRef = useRef(null); // canvas sprite of the default island preview
 
   const artRef = useRef(Array(N * N).fill(null));
   const undoRef = useRef([]);
@@ -126,7 +127,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     const art = artRef.current;
     g.clearRect(0, 0, k.width, k.height);
     g.imageSmoothingEnabled = false;
-    if (mineImgRef.current?.complete) {
+    if (mineImgRef.current) {
       g.drawImage(
         mineImgRef.current,
         0,
@@ -198,10 +199,8 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
   };
 
   useEffect(() => {
-    const img = new Image();
-    img.src = MINE_IMG_SRC;
-    img.onload = () => renderRef.current();
-    mineImgRef.current = img;
+    mineImgRef.current = spriteCanvas(MINE_ISLAND);
+    renderRef.current();
 
     if (existingTree?.art?.length) {
       pasteInto(artRef.current, existingTree.art);
