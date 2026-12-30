@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CARD_ICON_SRC,
@@ -7,10 +7,10 @@ import {
   HEADER_TREE_SRC,
 } from "../components/features/GrowingTogether/assets";
 import { createWorldEngine } from "../components/features/GrowingTogether/worldEngine";
-import PixelEditorModal from "../components/features/GrowingTogether/PixelEditorModal";
-import TreeInspectorModal from "../components/features/GrowingTogether/TreeInspectorModal";
-import AuthModal from "../components/features/GrowingTogether/AuthModal";
-import AccountModal from "../components/features/GrowingTogether/AccountModal";
+const PixelEditorModal = lazy(() => import("../components/features/GrowingTogether/PixelEditorModal"));
+const TreeInspectorModal = lazy(() => import("../components/features/GrowingTogether/TreeInspectorModal"));
+const AuthModal = lazy(() => import("../components/features/GrowingTogether/AuthModal"));
+const AccountModal = lazy(() => import("../components/features/GrowingTogether/AccountModal"));
 import { fetchJson } from "../lib/fetchJson";
 import { applySeo, resetSeo } from "../lib/seo";
 import "../components/features/GrowingTogether/growingTogether.css";
@@ -651,6 +651,7 @@ export default function GrowingTogether() {
       )}
 
       {showAuth && (
+        <Suspense fallback={null}>
         <AuthModal
           onSuccess={handleAuthSuccess}
           onClose={() => {
@@ -658,18 +659,22 @@ export default function GrowingTogether() {
             setShowAuth(false);
           }}
         />
+        </Suspense>
       )}
 
       {showEditor && (
+        <Suspense fallback={null}>
         <PixelEditorModal
           existingTree={myTree}
           saving={savingTree}
           onCancel={() => setShowEditor(false)}
           onSave={handleSaveTree}
         />
+        </Suspense>
       )}
 
       {selected && (
+        <Suspense fallback={null}>
         <TreeInspectorModal
           tree={selected.tree}
           island={selected.island}
@@ -682,9 +687,11 @@ export default function GrowingTogether() {
           }}
           onClose={() => setSelected(null)}
         />
+        </Suspense>
       )}
 
       {showAccount && user && (
+        <Suspense fallback={null}>
         <AccountModal
           user={user}
           myTree={myTree}
@@ -692,6 +699,7 @@ export default function GrowingTogether() {
           onLogout={handleLogout}
           onClose={() => setShowAccount(false)}
         />
+        </Suspense>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { PAL, MINE_IMG_SRC, CLOUD_SPRITES } from "./assets";
-import { ROK_PALETTE, ROK_ROWS } from "./rokArt";
+import { ROK_PALETTE, ROK_PACKED } from "./rokArt";
 
 function rnd(s) {
   s = ((Math.imul(s + 1, 2654435761) >>> 0) % 2147483646) + 1;
@@ -21,12 +21,24 @@ export function resolveColor(v) {
   return null;
 }
 
-const ROK_N = ROK_ROWS.length;
+const ROK_N = Math.round(Math.sqrt(ROK_PACKED.length));
 const ROK_ISLAND_ID = 2;
-const ROK_ART = Array.from({ length: ROK_N * ROK_N }, (_, i) => {
-  const ch = ROK_ROWS[Math.floor(i / ROK_N)][i % ROK_N];
-  return ch === "." ? null : ROK_PALETTE[ch.charCodeAt(0) - 65];
-});
+const ROK_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const ROK_ART = (() => {
+  const valOf = new Uint8Array(128);
+  for (let i = 0; i < ROK_B64.length; i++) valOf[ROK_B64.charCodeAt(i)] = i;
+  const art = new Array(ROK_N * ROK_N);
+  for (let i = 0; i < ROK_PACKED.length; i += 4) {
+    const n =
+      (valOf[ROK_PACKED.charCodeAt(i)] << 18) |
+      (valOf[ROK_PACKED.charCodeAt(i + 1)] << 12) |
+      (valOf[ROK_PACKED.charCodeAt(i + 2)] << 6) |
+      valOf[ROK_PACKED.charCodeAt(i + 3)];
+    const v = [(n >> 18) & 63, (n >> 12) & 63, (n >> 6) & 63, n & 63];
+    for (let k = 0; k < 4; k++) art[i + k] = v[k] ? ROK_PALETTE[v[k] - 1] : null;
+  }
+  return art;
+})();
 
 export function drawPixelSprite(ctx, art, x, y, pixelSize) {
   if (!Array.isArray(art) || !art.length || !(pixelSize > 0)) return;
