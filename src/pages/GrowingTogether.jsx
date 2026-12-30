@@ -7,6 +7,7 @@ import {
   HEADER_LEAF,
   HEADER_LOGO,
   HEADER_TREE,
+  OXY_SPROUT,
 } from "../components/features/GrowingTogether/sprites";
 import { createWorldEngine } from "../components/features/GrowingTogether/worldEngine";
 const PixelEditorModal = lazy(() => import("../components/features/GrowingTogether/PixelEditorModal"));
@@ -516,19 +517,25 @@ export default function GrowingTogether() {
         <div className="gt-oxy">
           <div className="gt-meter">
             <div className="gt-pct">
-              <PixelSprite sprite={HEADER_LEAF} height={28} style={{ borderRadius: "50%" }} />
+              <PixelSprite sprite={OXY_SPROUT} height={34} className="gt-pct-icon" />
               {(Math.floor(oxygenPct * 10) / 10).toFixed(1)}%
             </div>
             <div className="gt-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(oxygenPct)}>
               <div className="gt-fill" style={{ width: `${oxygenPct}%` }} />
             </div>
           </div>
+          <div className="gt-stat-tree">
+            <PixelSprite sprite={HEADER_LEAF} height={44} />
+          </div>
           <div className="gt-stat">
             {Number(campaign.totalTrees || 0).toLocaleString("en")}
             {"\n"}
             {`Goal: ${Number(activeStage?.goalTrees || 1000).toLocaleString("en")}`}
           </div>
-          <PixelSprite sprite={HEADER_TREE} height={40} className="gt-slogan" />
+          <div className="gt-slogan">
+            <PixelSprite sprite={HEADER_TREE} height={40} className="gt-globe-icon" />
+            <span className="gt-slogan-text">{"A Greener\nTomorrow"}</span>
+          </div>
         </div>
 
         <button
