@@ -170,6 +170,14 @@ export function createWorldEngine(canvas, callbacks = {}) {
   function hitTest(mx, my) {
     for (let i = islands.length - 1; i >= 0; i--) {
       const isl = islands[i];
+      if (isRokIsland(isl)) {
+        // آرتی Rok توی کد است؛ ناحیه هاور/کلیک همان مستطیل رندرشده روی کنواس است
+        if (!isl.tree) continue;
+        const [sx, sy] = scr(isl.x, isl.y);
+        const w = ROK_N * 6 * cam.z;
+        if (Math.abs(mx - sx) < w / 2 && my < sy && my > sy - w) return { island: isl, tree: isl.tree };
+        continue;
+      }
       const tr = isl.tree;
       if (!tr || !Array.isArray(tr.art) || !tr.art.length) continue;
       const [sx, sy] = scr(isl.x + (tr.dx || 0), isl.y + (tr.dy || 0));
@@ -416,7 +424,16 @@ export function createWorldEngine(canvas, callbacks = {}) {
     if (e.pointerType === "mouse") {
       const found = hitTest(mx, my);
       callbacks.onHover?.(
-        found && !down ? { owner: found.tree.owner, x: e.clientX, y: e.clientY } : null
+        found && !down
+          ? {
+              owner: found.tree.owner,
+              label: isRokIsland(found.island)
+                ? "Rok's Island"
+                : `${found.tree.owner}’s tree`,
+              x: e.clientX,
+              y: e.clientY,
+            }
+          : null
       );
     }
   };

@@ -640,7 +640,7 @@ export default function GrowingTogether() {
             top: Math.max(8, Math.min(hoverTip.y + 12, window.innerHeight - 44)),
           }}
         >
-          {hoverTip.owner}’s tree
+          {hoverTip.label || `${hoverTip.owner}’s tree`}
         </div>
       )}
 
