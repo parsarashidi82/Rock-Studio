@@ -258,7 +258,7 @@ export default function Navbar() {
               aria-expanded={open}
               aria-controls="mobile-nav-menu"
               onClick={() => setOpen((o) => !o)}
-              className="block font-mono text-xs uppercase tracking-[0.25em] text-white"
+              className="flex min-h-[44px] items-center font-mono text-xs uppercase tracking-[0.25em] text-white"
             >
               {open ? "Close" : "Menu"}
             </motion.button>

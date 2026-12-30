@@ -5,7 +5,7 @@
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
 - **پنل مدیریت پورتفولیو (مخفی از نوبار، `noindex`):** <https://rock-studio-mu.vercel.app/admin>
-- **نسخه فعلی:** `0.18.2`
+- **نسخه فعلی:** `0.18.3`
 
 ---
 

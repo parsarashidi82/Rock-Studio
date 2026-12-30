@@ -347,6 +347,7 @@
   position: fixed;
   inset: 0;
   z-index: 55;
+  box-sizing: border-box;
   background: var(--gt-panel);
   padding: 12px;
   display: grid;
@@ -362,6 +363,10 @@
   align-items: center;
 }
 
+.gt-editor-hint {
+  flex: 1;
+}
+
 .gt-editor-side {
   display: flex;
   flex-direction: column;
@@ -371,6 +376,18 @@
   border: 1px solid #2c285c;
   border-radius: 12px;
   padding: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #6e62b4 transparent;
+}
+
+.gt-mtab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gt-editor-tabs {
+  display: none;
 }
 
 .gt-editor-stage {
@@ -378,6 +395,24 @@
   overflow: auto;
   background: var(--gt-bg);
   border-radius: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #6e62b4 transparent;
+}
+
+/* در ادیتور نوار اسکرول پنهان نباشد تا کاربر بفهمد پنل‌ها قابل جابه‌جایی‌اند */
+.gt-editor-side::-webkit-scrollbar,
+.gt-mtab-panel::-webkit-scrollbar,
+.gt-editor-stage::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+  height: 6px;
+}
+
+.gt-editor-side::-webkit-scrollbar-thumb,
+.gt-mtab-panel::-webkit-scrollbar-thumb,
+.gt-editor-stage::-webkit-scrollbar-thumb {
+  background: #6e62b4;
+  border-radius: 999px;
 }
 
 .gt-grid-2 {
@@ -456,23 +491,80 @@
   .gt-slogan {
     display: none;
   }
+  .gt-header {
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 10px 8px;
+  }
+  .gt-brand {
+    font-size: 16px;
+    gap: 6px;
+  }
+  .gt-brand img {
+    height: 32px !important;
+  }
+  .gt-brand-sub {
+    font-size: 9px;
+  }
+  .gt-header .gt-btn-ghost {
+    margin-left: auto;
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+  .gt-header .gt-btn-ghost img {
+    height: 26px !important;
+  }
   .gt-oxy {
     order: 3;
-    flex-basis: 100%;
-    padding: 8px 14px;
+    flex: 1 0 100%;
+    max-width: none;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 12px;
+  }
+  .gt-meter {
+    max-width: none;
+  }
+  .gt-pct {
+    font-size: 18px;
+  }
+  .gt-pct img {
+    height: 22px !important;
+  }
+  .gt-stat {
+    font-size: 11px;
+  }
+
+  /* ردیف‌های پایین موبایل بدون هم‌پوشانی: دکمه‌های اصلی، سیاره‌ها، کارت مرحله */
+  .gt-dock {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .gt-dock > .gt-btn {
+    flex: 1 1 0;
+    max-width: 180px;
+    min-height: 46px;
+    padding: 10px 12px;
   }
   .gt-planets {
     top: auto;
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-    left: 12px;
-    flex-wrap: wrap;
-    max-width: calc(100vw - 90px);
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    right: 10px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
   }
-  /* کارت مرحله در موبایل به شکل فشرده بالای دکمه‌های سیاره‌ها نمایش داده می‌شود */
+  .gt-planet-pill {
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 6px 12px;
+  }
   .gt-card {
-    bottom: calc(122px + env(safe-area-inset-bottom, 0px));
-    left: 12px;
-    max-width: calc(100vw - 88px);
+    bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    max-width: calc(100vw - 76px);
     padding: 6px 10px;
     gap: 8px;
     font-size: 12px;
@@ -484,19 +576,129 @@
   .gt-card .gt-muted {
     display: none;
   }
-  .gt-toast {
-    bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+  .gt-zoom {
+    right: 10px;
+    bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+    border-radius: 12px;
   }
+  .gt-zoom button {
+    font-size: 20px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+  .gt-notice {
+    top: calc(146px + env(safe-area-inset-top, 0px));
+    font-size: 11px;
+  }
+  .gt-toast {
+    bottom: calc(152px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* ادیتور موبایل: نوار بالا + بوم بزرگ + تب‌های ابزار/قالب/رنگ/پیام */
   .gt-editor-overlay {
     display: flex;
     flex-direction: column;
-    overflow: auto;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 8px
+      max(8px, env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
+  .gt-editor-top {
+    order: 1;
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 6px 8px;
+  }
+  .gt-editor-top h2 {
+    font-size: 17px;
+    margin-right: auto;
+  }
+  .gt-editor-top .gt-btn {
+    min-height: 42px;
+    padding: 8px 12px;
+  }
+  .gt-editor-hint {
+    order: 3;
+    flex: 1 0 100%;
+    font-size: 11px;
+    line-height: 1.3;
   }
   .gt-editor-stage {
+    order: 2;
+    flex: 1 1 auto;
+    min-height: 30vh;
+    height: auto;
+  }
+  .gt-editor-tabs {
+    order: 3;
     flex: none;
-    height: 55vh;
+    display: flex;
+    gap: 6px;
+  }
+  .gt-editor-tab {
+    flex: 1 1 0;
+    min-height: 44px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--gt-muted);
+    background: #141238;
+    border: 1px solid #2c285c;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .gt-editor-tab.on {
+    background: #23205a;
+    border-color: var(--gt-green);
+    color: var(--gt-text);
+  }
+  .gt-editor-side {
+    display: contents;
+  }
+  .gt-mtab-panel {
+    display: none;
+    order: 4;
+    flex: 0 0 auto;
+    max-height: 28vh;
+    max-height: 28dvh;
+    overflow-y: auto;
+    background: #141238;
+    border: 1px solid #2c285c;
+    border-radius: 12px;
+    padding: 10px;
+    gap: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #6e62b4 transparent;
+  }
+  .gt-mtab-panel.gt-mtab-active {
+    display: flex;
+  }
+  .gt-tools-grid {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+  }
+  .gt-tools-grid .gt-tool-btn {
+    padding: 8px 2px;
+    font-size: 12px;
+  }
+  .gt-actions-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .gt-tool-btn {
+    min-height: 44px;
+    padding: 8px 6px;
+    font-size: 13px;
   }
   .gt-swatches {
-    grid-template-columns: repeat(10, 1fr);
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .gt-swatches button {
+    height: 38px;
+  }
+  .gt-input {
+    min-height: 44px;
+    font-size: 16px;
   }
 }

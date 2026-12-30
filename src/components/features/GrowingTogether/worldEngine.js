@@ -81,6 +81,8 @@ export function createWorldEngine(canvas, callbacks = {}) {
   let stageOneComplete = false;
   let rafId = null;
   let down = null;
+  const pointers = new Map();
+  let pinchDist = 0;
   let paused = false;
   let destroyed = false;
 
@@ -325,16 +327,38 @@ export function createWorldEngine(canvas, callbacks = {}) {
   }
 
   const onResize = () => fit();
+  const currentPinchDistance = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
   const onPointerDown = (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, id: e.pointerId };
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
       // در برخی مرورگرهای لمسی ممکن است پوینتر از قبل آزاد شده باشد
     }
+    if (pointers.size >= 2) {
+      // زوم دوانگشتی روی موبایل؛ حرکت تک‌انگشتی تا بلند کردن انگشت‌ها متوقف می‌شود
+      down = null;
+      pinchDist = currentPinchDistance();
+      callbacks.onHover?.(null);
+      return;
+    }
+    down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, id: e.pointerId };
   };
   const onPointerMove = (e) => {
+    if (pointers.has(e.pointerId)) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (pointers.size >= 2) {
+      const dist = currentPinchDistance();
+      if (pinchDist > 0 && dist > 0) zoomBy(dist / pinchDist);
+      pinchDist = dist;
+      callbacks.onHover?.(null);
+      return;
+    }
     const r = canvas.getBoundingClientRect();
     const mx = e.clientX - r.left;
     const my = e.clientY - r.top;
@@ -347,24 +371,34 @@ export function createWorldEngine(canvas, callbacks = {}) {
         cam.y = goal.y = down.cy - dy / cam.z;
       }
     }
-    const found = hitTest(mx, my);
-    callbacks.onHover?.(
-      found && !down ? { owner: found.tree.owner, x: e.clientX, y: e.clientY } : null
-    );
+    if (e.pointerType === "mouse") {
+      const found = hitTest(mx, my);
+      callbacks.onHover?.(
+        found && !down ? { owner: found.tree.owner, x: e.clientX, y: e.clientY } : null
+      );
+    }
   };
   const clearPointer = () => {
     down = null;
+    pointers.clear();
+    pinchDist = 0;
     callbacks.onHover?.(null);
   };
-  const onPointerCancel = () => {
+  const onPointerCancel = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDist = 0;
     clearPointer();
   };
   const onPointerLeave = () => {
-    if (!down) callbacks.onHover?.(null);
+    if (!down && pointers.size < 2) callbacks.onHover?.(null);
   };
   const onPointerUp = (e) => {
     const d = down;
-    clearPointer();
+    const wasPinching = pointers.size >= 2;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDist = 0;
+    down = null;
+    callbacks.onHover?.(null);
     if (d && d.id !== undefined) {
       try {
         if (canvas.hasPointerCapture(d.id)) canvas.releasePointerCapture(d.id);
@@ -372,7 +406,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
         // ignore release errors
       }
     }
-    if (!d || d.moved || e.type === "pointercancel") return;
+    if (!d || wasPinching || d.moved || e.type === "pointercancel") return;
     const r = canvas.getBoundingClientRect();
     const mx = e.clientX - r.left;
     const my = e.clientY - r.top;

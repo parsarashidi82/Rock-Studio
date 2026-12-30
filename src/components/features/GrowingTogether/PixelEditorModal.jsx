@@ -99,6 +99,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
   const [hint, setHint] = useState(
     "Draw above the island. The trunk starts at the white line."
   );
+  const [mobileTab, setMobileTab] = useState("tools");
 
   const dialogRef = useModalA11y(
     () => {
@@ -207,8 +208,15 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     }
     fit();
     window.addEventListener("resize", fit);
+    // تغییر ارتفاع استیج هنگام عوض‌کردن تب‌ها یا چرخش گوشی را همواره فیت می‌کند
+    const ro =
+      typeof ResizeObserver !== "undefined" && stageRef.current
+        ? new ResizeObserver(fit)
+        : null;
+    if (ro) ro.observe(stageRef.current);
     return () => {
       window.removeEventListener("resize", fit);
+      ro?.disconnect();
       if (renderRafRef.current !== null) cancelAnimationFrame(renderRafRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -377,7 +385,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
         <h2 id="gt-editor-title" style={{ margin: 0 }}>
           {existingTree ? "Edit your tree" : "Draw your tree"}
         </h2>
-        <span className="gt-muted" style={{ flex: 1 }} aria-live="polite">
+        <span className="gt-muted gt-editor-hint" aria-live="polite">
           {hint}
         </span>
         <button type="button" className="gt-btn" onClick={onCancel} disabled={saving}>
@@ -394,86 +402,96 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
       </div>
 
       <div className="gt-editor-side">
-        <div className="gt-grid-2">
-          {[
-            ["Leaves", "leaf"],
-            ["Pen", "pen"],
-            ["Eraser", "erase"],
-            ["Pick", "pick"],
-            ["Move", "move"],
-          ].map(([label, val]) => (
-            <button
-              key={val}
-              type="button"
-              className={`gt-tool-btn ${tool === val ? "on" : ""}`}
-              onClick={() => setTool(val)}
-            >
-              {label}
+        <div
+          className={`gt-mtab-panel ${mobileTab === "tools" ? "gt-mtab-active" : ""}`}
+          data-mtab="tools"
+        >
+          <div className="gt-grid-2 gt-tools-grid">
+            {[
+              ["Leaves", "leaf"],
+              ["Pen", "pen"],
+              ["Eraser", "erase"],
+              ["Pick", "pick"],
+              ["Move", "move"],
+            ].map(([label, val]) => (
+              <button
+                key={val}
+                type="button"
+                className={`gt-tool-btn ${tool === val ? "on" : ""}`}
+                onClick={() => setTool(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="gt-grid-3">
+            {[
+              ["Small", 1],
+              ["Medium", 2],
+              ["Large", 3],
+            ].map(([label, val]) => (
+              <button
+                key={val}
+                type="button"
+                className={`gt-tool-btn ${size === val ? "on" : ""}`}
+                onClick={() => setSize(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="gt-grid-2 gt-actions-grid">
+            <button type="button" className="gt-tool-btn" onClick={handleUndo}>
+              Undo
             </button>
-          ))}
-        </div>
-
-        <div className="gt-grid-3">
-          {[
-            ["Small", 1],
-            ["Medium", 2],
-            ["Large", 3],
-          ].map(([label, val]) => (
-            <button
-              key={val}
-              type="button"
-              className={`gt-tool-btn ${size === val ? "on" : ""}`}
-              onClick={() => setSize(val)}
-            >
-              {label}
+            <button type="button" className="gt-tool-btn" onClick={handleRedo}>
+              Redo
             </button>
-          ))}
-        </div>
-
-        <div className="gt-grid-2">
-          <button type="button" className="gt-tool-btn" onClick={handleUndo}>
-            Undo
-          </button>
-          <button type="button" className="gt-tool-btn" onClick={handleRedo}>
-            Redo
-          </button>
-          <button type="button" className="gt-tool-btn" onClick={handleClear}>
-            Clear
-          </button>
-          <button
-            type="button"
-            className="gt-tool-btn"
-            onClick={() => {
-              zoomRef.current = Math.min(4, zoomRef.current * 1.4);
-              fit();
-            }}
-          >
-            Zoom +
-          </button>
-          <button
-            type="button"
-            className="gt-tool-btn"
-            onClick={() => {
-              zoomRef.current = Math.max(1, zoomRef.current / 1.4);
-              fit();
-            }}
-          >
-            Zoom −
-          </button>
-        </div>
-
-        <div className="gt-muted">Start from</div>
-        <div className="gt-grid-2">
-          {["Oak", "Blossom", "Blue", "Pine"].map((label, idx) => (
+            <button type="button" className="gt-tool-btn" onClick={handleClear}>
+              Clear
+            </button>
             <button
-              key={label}
               type="button"
               className="gt-tool-btn"
-              onClick={() => handleTemplate(idx)}
+              onClick={() => {
+                zoomRef.current = Math.min(4, zoomRef.current * 1.4);
+                fit();
+              }}
             >
-              {label}
+              Zoom +
             </button>
-          ))}
+            <button
+              type="button"
+              className="gt-tool-btn"
+              onClick={() => {
+                zoomRef.current = Math.max(1, zoomRef.current / 1.4);
+                fit();
+              }}
+            >
+              Zoom −
+            </button>
+          </div>
+        </div>
+
+        <div
+          className={`gt-mtab-panel ${mobileTab === "templates" ? "gt-mtab-active" : ""}`}
+          data-mtab="templates"
+        >
+          <div className="gt-muted">Start from</div>
+          <div className="gt-grid-2">
+            {["Oak", "Blossom", "Blue", "Pine"].map((label, idx) => (
+              <button
+                key={label}
+                type="button"
+                className="gt-tool-btn"
+                onClick={() => handleTemplate(idx)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -493,35 +511,66 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
         />
       </div>
 
+      <div className="gt-editor-tabs" role="group" aria-label="Editor sections">
+        {[
+          ["tools", "Tools"],
+          ["templates", "Start"],
+          ["colors", "Colors"],
+          ["message", "Message"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={mobileTab === id}
+            className={`gt-editor-tab ${mobileTab === id ? "on" : ""}`}
+            onClick={() => setMobileTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="gt-editor-side">
-        <div className="gt-muted">Colors</div>
-        <div className="gt-swatches">
-          {colors.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-label={`Color ${c}`}
-              style={{ background: c }}
-              className={color === c ? "on" : ""}
-              onClick={() => setColor(c)}
-            />
-          ))}
+        <div
+          className={`gt-mtab-panel ${mobileTab === "colors" ? "gt-mtab-active" : ""}`}
+          data-mtab="colors"
+        >
+          <div className="gt-muted">Colors</div>
+          <div className="gt-swatches">
+            {colors.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Color ${c}`}
+                style={{ background: c }}
+                className={color === c ? "on" : ""}
+                onClick={() => setColor(c)}
+              />
+            ))}
+          </div>
+          <input
+            type="color"
+            value={color}
+            aria-label="Custom color"
+            onChange={(e) => setColor(e.target.value)}
+            style={{ height: 40, width: "100%", padding: 2 }}
+          />
         </div>
-        <input
-          type="color"
-          value={color}
-          aria-label="Custom color"
-          onChange={(e) => setColor(e.target.value)}
-          style={{ height: 40, width: "100%", padding: 2 }}
-        />
-        <input
-          className="gt-input"
-          placeholder="Your message"
-          aria-label="Tree message"
-          maxLength={120}
-          value={msg}
-          onChange={(e) => setMsg(e.target.value)}
-        />
+
+        <div
+          className={`gt-mtab-panel ${mobileTab === "message" ? "gt-mtab-active" : ""}`}
+          data-mtab="message"
+        >
+          <div className="gt-muted">Tree message</div>
+          <input
+            className="gt-input"
+            placeholder="Your message"
+            aria-label="Tree message"
+            maxLength={120}
+            value={msg}
+            onChange={(e) => setMsg(e.target.value)}
+          />
+        </div>
       </div>
     </div>
   );
