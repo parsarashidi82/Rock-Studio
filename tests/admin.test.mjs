@@ -1117,13 +1117,15 @@ test("sitemap endpoint: dynamic XML includes published non-placeholder projects 
 // ─── ۸. تطابق اسکیما، پیکربندی Vercel و توابع خالص کلاینت ─────────────────────
 
 test("schema.sql matches auto-DDL in portfolioDb and vercel/robots/public-sitemap are configured correctly", () => {
-  const schemaSql = fs.readFileSync(new URL("../database/schema.sql", import.meta.url), "utf8");
+  const schemaSql = fs
+    .readFileSync(new URL("../database/schema.sql", import.meta.url), "utf8")
+    .replace(/\r\n/g, "\n");
   for (const ddl of [
     CREATE_PORTFOLIO_PROJECTS_SQL,
     CREATE_PORTFOLIO_META_SQL,
     CREATE_ADMIN_LOGIN_ATTEMPTS_SQL,
   ]) {
-    assert.ok(schemaSql.includes(ddl), `schema.sql must contain: ${ddl.slice(0, 50)}`);
+    assert.ok(schemaSql.includes(ddl.replace(/\r\n/g, "\n")), `schema.sql must contain: ${ddl.slice(0, 50)}`);
   }
 
   const vercelConfig = JSON.parse(
