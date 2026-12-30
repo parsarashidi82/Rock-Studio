@@ -228,7 +228,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
         if (Math.abs(x) <= 1100 && Math.abs(y) <= 700) continue;
         const r = rnd((((i * 15485863) ^ (j * 32452843)) >>> 0) % 2147483000 + 1);
         r();
-        if (r() >= 0.22) continue;
+        if (r() >= 0.38) continue;
         const o = minorIslands[(r() * minorIslands.length) | 0];
         const scale = 2.2 + r() * 1.1;
         const wx = x + (r() - 0.5) * 700;
@@ -253,7 +253,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
         const r = rnd((((i * 73856093) ^ (j * 19349663)) >>> 0) % 2147483000 + 1);
         r();
         r();
-        if (r() < 0.3 && clouds.length) {
+        if (r() < 0.12 && clouds.length) {
           const o = clouds[(r() * clouds.length) | 0];
           const [a, b] = scr(x + (r() - 0.5) * 260, y + (r() - 0.5) * 300);
           ctx.drawImage(o.canvas, a, b, o.w * cam.z, o.h * cam.z);
