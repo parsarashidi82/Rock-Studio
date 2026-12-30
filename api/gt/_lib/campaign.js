@@ -90,11 +90,14 @@ export async function recalculateCampaign(conn, { persist = false } = {}) {
   return progress;
 }
 
+export const ISLAND_MIN_GAP_X = 520;
+export const ISLAND_MIN_GAP_Y = 600;
+
 function isPositionClear(x, y, rows) {
   return rows.every(
     (r) =>
-      Math.abs(x - Number(r.pos_x)) > 370 ||
-      Math.abs(y - Number(r.pos_y)) > 420
+      Math.abs(x - Number(r.pos_x)) > ISLAND_MIN_GAP_X ||
+      Math.abs(y - Number(r.pos_y)) > ISLAND_MIN_GAP_Y
   );
 }
 
@@ -113,7 +116,7 @@ export async function findIslandPosition(conn, planetId = 1) {
   // ۱) تلاش تصادفی نزدیک جزیره‌های موجود با شعاع افزایشی
   for (let i = 0; i < 100; i++) {
     const angle = Math.random() * Math.PI * 2;
-    const dist = 380 + Math.random() * (140 + i * 18);
+    const dist = 540 + Math.random() * (180 + i * 22);
     const base = rows[Math.floor(Math.random() * rows.length)];
     const x = Math.round(Number(base.pos_x) + Math.cos(angle) * dist);
     const y = Math.round(Number(base.pos_y) + Math.sin(angle) * dist);
@@ -121,8 +124,8 @@ export async function findIslandPosition(conn, planetId = 1) {
   }
 
   // ۲) فالبک حلقه‌ای قطعی با فاصله تضمین‌شده (بدون خطای rows.length * 420 که هم‌پوشانی ایجاد می‌کرد)
-  const stepX = 440;
-  const stepY = 480;
+  const stepX = 600;
+  const stepY = 680;
   for (let ring = 1; ring <= 500; ring++) {
     for (let gx = -ring; gx <= ring; gx++) {
       for (let gy = -ring; gy <= ring; gy++) {

@@ -4,6 +4,8 @@ import {
   computeCampaignProgress,
   recalculateCampaign,
   findIslandPosition,
+  ISLAND_MIN_GAP_X,
+  ISLAND_MIN_GAP_Y,
 } from "../api/gt/_lib/campaign.js";
 
 const SCHEMA_STAGES = [
@@ -109,13 +111,13 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
   Math.random = () => 0;
   const existing = [
     { pos_x: 0, pos_y: 60 },
-    { pos_x: 380, pos_y: 60 }, // محل دقیق خروجی تصادفی با random=0 (dist=380, angle=0)
+    { pos_x: 540, pos_y: 60 }, // محل دقیق خروجی تصادفی با random=0 (dist=540, angle=0)
   ];
   const blockedConn = { async query() { return [existing]; } };
   const pos = await findIslandPosition(blockedConn, 1);
 
   for (const r of existing) {
-    const overlap = !(Math.abs(pos.x - r.pos_x) > 370 || Math.abs(pos.y - r.pos_y) > 420);
+    const overlap = !(Math.abs(pos.x - r.pos_x) > ISLAND_MIN_GAP_X || Math.abs(pos.y - r.pos_y) > ISLAND_MIN_GAP_Y);
     assert.equal(overlap, false, `position (${pos.x},${pos.y}) must not overlap (${r.pos_x},${r.pos_y})`);
   }
 
@@ -129,7 +131,7 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
   const denseConn = { async query() { return [dense]; } };
   const pos2 = await findIslandPosition(denseConn, 1);
   for (const r of dense) {
-    const overlap = !(Math.abs(pos2.x - r.pos_x) > 370 || Math.abs(pos2.y - r.pos_y) > 420);
+    const overlap = !(Math.abs(pos2.x - r.pos_x) > ISLAND_MIN_GAP_X || Math.abs(pos2.y - r.pos_y) > ISLAND_MIN_GAP_Y);
     assert.equal(overlap, false);
   }
 });
