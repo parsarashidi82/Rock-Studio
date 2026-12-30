@@ -49,8 +49,6 @@ const SKY_LAYOUT = [
 const CW = 420;
 const CH = 460;
 
-// ضریب پخش‌کردن جزیره‌های موجود روی نقشه (فقط نمایشی؛ مختصات ذخیره‌شده در دیتابیس دست نمی‌خوره)
-export const ISLAND_SPREAD = 1.45;
 
 /**
  * موتور مستقل رندر Canvas دنیای ROK – Growing Together.
@@ -446,13 +444,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
 
   return {
     setData({ islands: nextIslands, user, stageOneDone }) {
-      // بازپخش مختصات جزیره‌های موجود روی نقشه (بدون تغییر دیتابیس) تا فاصله‌ها بیشتر دیده بشن؛
-      // مبدا (0, 60) همان مرکز پیش‌فرض دنیاست تا جزیره اول سر جاش بمونه.
-      islands = (nextIslands || []).map((isl) => ({
-        ...isl,
-        x: Math.round(isl.x * ISLAND_SPREAD),
-        y: Math.round(60 + (isl.y - 60) * ISLAND_SPREAD),
-      }));
+      islands = nextIslands || [];
       currentUser = user || null;
       stageOneComplete = Boolean(stageOneDone);
     },
