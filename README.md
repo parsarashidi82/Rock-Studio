@@ -5,13 +5,13 @@
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
 - **پنل مدیریت پورتفولیو (مخفی از نوبار، `noindex`):** <https://rock-studio-mu.vercel.app/admin>
-- **نسخه فعلی:** `0.18.3`
+- **نسخه فعلی:** `0.19.0`
 
 ---
 
 ## ۱. پیش‌نیازها
 
-- **Node.js نسخه `24.x`** (در فیلد `engines` در `package.json` تعیین شده و همان نسخه روی Vercel هم استفاده می‌شود).
+- **Node.js نسخه `26.x`** (در فیلد `engines` در `package.json` تعیین شده و همان نسخه روی Vercel هم استفاده می‌شود).
 - یک خوشه **TiDB Cloud Starter** (یا MySQL 8+ سازگار) برای ثبت کاربران و درخت‌های کمپین.
 - یک حساب **Gmail** همراه با **App Password** (رمز عبور ۱۶ رقمی اختصاصی اپلیکیشن، نه رمز اصلی جیمیل) برای ارسال پیام‌های فرم تماس.
 
