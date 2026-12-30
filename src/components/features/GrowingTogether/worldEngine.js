@@ -1,4 +1,5 @@
 import { PAL, MINE_IMG_SRC, CLOUD_SPRITES } from "./assets";
+import { ROK_PALETTE, ROK_ROWS } from "./rokArt";
 
 function rnd(s) {
   s = ((Math.imul(s + 1, 2654435761) >>> 0) % 2147483646) + 1;
@@ -19,6 +20,13 @@ export function resolveColor(v) {
   }
   return null;
 }
+
+const ROK_N = ROK_ROWS.length;
+const ROK_ISLAND_ID = 2;
+const ROK_ART = Array.from({ length: ROK_N * ROK_N }, (_, i) => {
+  const ch = ROK_ROWS[Math.floor(i / ROK_N)][i % ROK_N];
+  return ch === "." ? null : ROK_PALETTE[ch.charCodeAt(0) - 65];
+});
 
 export function drawPixelSprite(ctx, art, x, y, pixelSize) {
   if (!Array.isArray(art) || !art.length || !(pixelSize > 0)) return;
@@ -88,6 +96,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
   let destroyed = false;
 
   const spriteCache = new WeakMap();
+  let rokCanvasCache = null;
 
   function getTreeCanvas(tree) {
     if (!tree || !Array.isArray(tree.art) || !tree.art.length) return null;
@@ -141,6 +150,21 @@ export function createWorldEngine(canvas, callbacks = {}) {
     const len = Array.isArray(tree?.art) ? tree.art.length : 0;
     const n = len > 0 ? Math.round(Math.sqrt(len)) : 0;
     return n > 32 ? [n * 6, n * 6] : [192, 192];
+  }
+
+  function isRokIsland(isl) {
+    return isl && isl.ownerId === 2 && isl.islandId === ROK_ISLAND_ID;
+  }
+  function rokCanvas() {
+    if (rokCanvasCache) return rokCanvasCache;
+    const off = document.createElement("canvas");
+    off.width = ROK_N;
+    off.height = ROK_N;
+    const octx = off.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    drawPixelSprite(octx, ROK_ART, 0, 0, 1);
+    rokCanvasCache = off;
+    return off;
   }
 
   function hitTest(mx, my) {
@@ -232,9 +256,10 @@ export function createWorldEngine(canvas, callbacks = {}) {
       ctx.drawImage(o.img, x, y, o.w * cam.z, o.h * cam.z);
     });
 
-    // جزیره‌های شناور و نام صاحبان آن‌ها
+    // جزیره‌های شناور و نام صاحبان آن‌ها (جزیره Rok آرت خودش را دارد؛ جزیره پیش‌فرض زیرش کشیده نمی‌شود)
     if (mineImg.complete && mineImg.naturalWidth > 0) {
       for (const isl of islands) {
+        if (isRokIsland(isl)) continue;
         const [x, y] = scr(isl.x - 165, isl.y);
         if (x > width || y > height || x + 330 * cam.z < 0 || y + 190 * cam.z < -200) {
           continue;
@@ -249,9 +274,25 @@ export function createWorldEngine(canvas, callbacks = {}) {
       }
     }
 
-    // درخت‌های پیکسلی با کش OffscreenCanvas
+    // درخت‌های پیکسلی با کش OffscreenCanvas (برای Rok از آرت داخل کد استفاده می‌شود)
     let myIsland = null;
     for (const isl of islands) {
+      if (isRokIsland(isl)) {
+        const [sx, sy] = scr(isl.x, isl.y);
+        const rokSize = ROK_N * 6;
+        const w = rokSize * cam.z;
+        if (!(sx + w / 2 < 0 || sx - w / 2 > width || sy < -w || sy - w > height)) {
+          ctx.drawImage(rokCanvas(), sx - w / 2, sy - w, w, w);
+        }
+        if (cam.z > 0.45) {
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "center";
+          ctx.font = `${Math.max(13, 22 * Math.min(1.2, cam.z))}px DotGothic16, monospace`;
+          ctx.fillText(isl.name || "Island", sx, sy + 12 * cam.z);
+        }
+        if (currentUser && isl.ownerId === currentUser.id) myIsland = isl;
+        continue;
+      }
       const tr = isl.tree;
       if (!tr || !Array.isArray(tr.art) || !tr.art.length) continue;
       if (currentUser && tr.ownerId === currentUser.id) myIsland = isl;
