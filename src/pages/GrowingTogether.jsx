@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link } from "react-router-dom";
 import PixelSprite from "../components/features/GrowingTogether/PixelSprite";
 import {
+  ACCOUNT_AVATAR,
   CARD_ICON,
   HEADER_LEAF,
   HEADER_LOGO,
@@ -532,10 +533,10 @@ export default function GrowingTogether() {
 
         <button
           type="button"
-          className="gt-btn gt-btn-ghost"
+          className="gt-account" aria-label={user ? "Account" : "Sign in"}
           onClick={() => (user ? setShowAccount(true) : setShowAuth(true))}
         >
-          <PixelSprite sprite={CARD_ICON} height={34} style={{ borderRadius: "50%" }} />
+          <PixelSprite sprite={ACCOUNT_AVATAR} height={60} className="gt-account-avatar" style={{ borderRadius: "50%" }} />
           {user ? user.username : "Sign in"}
         </button>
       </header>

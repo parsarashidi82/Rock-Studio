@@ -173,12 +173,26 @@
   border-color: #9eeaa5;
 }
 
-.gt-btn-ghost {
-  background: #141238d9;
-  border: 2px solid var(--gt-line);
+.gt-account {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--gt-text);
+  cursor: pointer;
+  padding: 0;
+}
+
+.gt-account:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.gt-account-avatar {
+  display: block;
+  flex: none;
 }
 
 .gt-planets {
@@ -505,13 +519,12 @@
   .gt-brand-sub {
     font-size: 9px;
   }
-  .gt-header .gt-btn-ghost {
+  .gt-header .gt-account {
     margin-left: auto;
-    min-height: 40px;
-    padding: 6px 10px;
   }
-  .gt-header .gt-btn-ghost img {
-    height: 26px !important;
+  .gt-account-avatar {
+    height: 40px !important;
+    width: 40px !important;
   }
   .gt-oxy {
     order: 3;
