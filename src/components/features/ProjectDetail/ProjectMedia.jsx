@@ -122,7 +122,7 @@ export default function ProjectMedia({ project }) {
     <div className="mt-14">
       {project.video ? (
         <div
-          className="group relative flex overflow-hidden rounded-2xl border border-white/10 bg-black shadow-[0_30px_90px_-20px_rgba(0,0,0,0.8)] [&:fullscreen]:h-full [&:fullscreen]:rounded-none [&:fullscreen]:border-0"
+          className={`group relative flex overflow-hidden bg-black shadow-[0_30px_90px_-20px_rgba(0,0,0,0.8)] ${isFullscreen ? "h-full w-full items-center justify-center rounded-none border-0" : "rounded-2xl border border-white/10"}`}
           onMouseMove={handleMouseMovePlayer}
           onMouseLeave={() => isPlaying && setShowControls(false)}
         >
@@ -135,7 +135,7 @@ export default function ProjectMedia({ project }) {
             playsInline
             preload="metadata"
             onClick={togglePlay}
-            className="h-auto max-h-[80vh] w-full cursor-pointer object-contain [&:fullscreen]:h-full [&:fullscreen]:max-h-full"
+            className={`w-full cursor-pointer object-contain ${isFullscreen ? "h-full max-h-full" : "h-auto max-h-[80vh]"}`}
           />
 
           {!isPlaying && (
