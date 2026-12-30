@@ -67,7 +67,7 @@ function sendBlobFailure(res, err, actionLabel) {
  * GET              /api/admin/media → فهرست فایل‌های استور Blob + حجم + وضعیت استفاده در پروژه‌ها
  * DELETE (یا POST) /api/admin/media → حذف تکی/گروهی ({ urls, allowInUse }) یا پاک‌سازی بلااستفاده‌ها ({ mode: "unused" })
  *
- * همه روی همان تابع واحد api/admin.js اجرا می‌شوند تا تعداد توابع Serverless تغییر نکند (۱۱ از ۱۲).
+ * همه روی همان تابع واحد api/admin.js اجرا می‌شوند تا تعداد توابع Serverless تغییر نکند (۸ از ۱۲).
  */
 export default async function handler(req, res) {
   const session = guardAdminRequest(req, res, { methods: ["GET", "DELETE", "POST"] });

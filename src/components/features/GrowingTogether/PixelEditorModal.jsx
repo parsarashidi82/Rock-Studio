@@ -169,7 +169,7 @@ export default function PixelEditorModal({ existingTree, saving, onCancel, onSav
     const k = canvasRef.current;
     const stage = stageRef.current;
     if (!k || !stage) return;
-    const d = window.devicePixelRatio || 1;
+    const d = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(120, stage.clientWidth - 8);
     const h = Math.max(120, stage.clientHeight - 8);
     cellRef.current = Math.max(

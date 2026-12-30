@@ -15,7 +15,7 @@ import mediaHandler from "./admin/_lib/handlers/media.js";
  * Why consolidated: Vercel Hobby allows at most 12 functions per deployment for
  * non-framework builds. Keeping all admin handlers inside `api/admin/_lib/handlers/`
  * (ignored by Vercel's function builder because of the `_lib` folder) and routing them
- * through this one function keeps the whole project at 11 functions (limit 12).
+ * through this one function keeps the whole project well below the limit (8 functions total).
  *
  * All public URLs stay identical via rewrites in vercel.json:
  *   /api/admin/:path* → /api/admin?__path=:path*

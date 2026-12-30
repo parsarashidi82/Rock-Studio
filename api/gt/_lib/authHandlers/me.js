@@ -1,4 +1,4 @@
-import { getAuthUser } from "../_lib/auth.js";
+import { getAuthUser } from "../auth.js";
 
 /**
  * GET /api/gt/auth/me

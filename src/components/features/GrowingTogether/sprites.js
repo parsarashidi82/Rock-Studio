@@ -1,7 +1,7 @@
 // Pixel-art sprites drawn on canvas at runtime (no image files, no base64).
 // Each sprite: { w, h, pal, packed } - 6-bit packed palette indices (4 cells -> 4 chars), 0 = transparent.
 // A sprite is decoded once to an offscreen canvas and drawn with smoothing off, so pixels stay crisp at any size.
-// Header illustrations are quantized to a 64-color palette (median cut) to match the pixel-art look of the campaign.
+// Header illustrations are quantized to a 63-color palette (plus transparent index 0) to match the pixel-art look of the campaign.
 
 export function decodeSpriteToCanvas(s) {
   const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

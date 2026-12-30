@@ -1,5 +1,5 @@
 import { getPool, isDbConfigured } from "../../_lib/db.js";
-import { getAuthUser } from "../../_lib/auth.js";
+import { getAuthUser, isGtSameOriginRequest } from "../../_lib/auth.js";
 import { checkRateLimit } from "../../_lib/rateLimit.js";
 import { ensureTreeViewsTable, recordTreeView } from "../../_lib/views.js";
 
@@ -17,6 +17,10 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  if (!isGtSameOriginRequest(req)) {
+    return res.status(403).json({ error: "Cross-origin request rejected." });
   }
 
   const rate = checkRateLimit(req, "gt_interact", 60, 60_000);

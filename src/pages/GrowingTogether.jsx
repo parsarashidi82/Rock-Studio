@@ -57,6 +57,7 @@ export default function GrowingTogether() {
   const lastSeenRef = useRef(null);
   const pendingEditorRef = useRef(false);
   const focusIslandAfterLoadRef = useRef(false);
+  const focusTimersRef = useRef(new Set());
   const toastTimerRef = useRef(null);
   const likePendingRef = useRef(false);
   const userRef = useRef(null);
@@ -322,13 +323,25 @@ export default function GrowingTogether() {
     };
   }, [planetId, loadWorld]);
 
-  // پاک‌سازی تایمر توست هنگام خروج
+  // پاک‌سازی تایمر توست و تایمرهای فوکوس هنگام خروج
   useEffect(() => {
+    const timers = focusTimersRef.current;
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
       if (worldAbortRef.current) worldAbortRef.current.abort();
     };
   }, []);
+
+  const scheduleFocusUserIsland = (delayMs) => {
+    const timer = setTimeout(() => {
+      focusTimersRef.current.delete(timer);
+      engineRef.current?.focusUserIsland();
+    }, delayMs);
+    focusTimersRef.current.add(timer);
+    return timer;
+  };
 
   const handlePlanetChange = (nextPlanet) => {
     if (nextPlanet === planetId) return;
@@ -349,13 +362,15 @@ export default function GrowingTogether() {
     setUser(authedUser);
     setShowAuth(false);
     await loadWorld(planetId);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      focusTimersRef.current.delete(timer);
       engineRef.current?.focusUserIsland();
       if (pendingEditorRef.current) {
         pendingEditorRef.current = false;
         setShowEditor(true);
       }
     }, 250);
+    focusTimersRef.current.add(timer);
   };
 
   const handleLogout = async () => {
@@ -409,9 +424,7 @@ export default function GrowingTogether() {
 
       setShowEditor(false);
       showToast("Your tree is planted in the shared galaxy!");
-      setTimeout(() => {
-        engineRef.current?.focusUserIsland();
-      }, planetChanged ? 450 : 200);
+      scheduleFocusUserIsland(planetChanged ? 450 : 200);
     } catch (err) {
       if (err.status === 401) {
         setShowEditor(false);
@@ -497,7 +510,7 @@ export default function GrowingTogether() {
   };
 
   return (
-    <div className={`gt-root ${stageOneDone ? "gt-bloom" : ""}`}>
+    <div className={`gt-root ${stageOneDone ? "gt-bloom" : ""}`} dir="ltr">
       <h1 className="sr-only">ROK Growing Together — Plant a Tree. Grow Together.</h1>
       <canvas
         ref={canvasRef}

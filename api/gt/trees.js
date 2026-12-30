@@ -1,5 +1,5 @@
 import { getPool, isDbConfigured } from "./_lib/db.js";
-import { getAuthUser } from "./_lib/auth.js";
+import { getAuthUser, isGtSameOriginRequest } from "./_lib/auth.js";
 import { recalculateCampaign, findIslandPosition } from "./_lib/campaign.js";
 import { checkRateLimit } from "./_lib/rateLimit.js";
 import { validatePixelArt, TREE_GRID_SIZE } from "./_lib/pixelArt.js";
@@ -29,6 +29,11 @@ export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  if (req.method === "POST" && !isGtSameOriginRequest(req)) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(403).json({ error: "Cross-origin request rejected." });
   }
 
   if (!isDbConfigured()) {

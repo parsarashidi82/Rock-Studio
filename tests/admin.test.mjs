@@ -1,6 +1,7 @@
 import { test, beforeEach, after, before } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
@@ -64,6 +65,12 @@ import restoreHandler from "../api/admin/_lib/handlers/restore.js";
 import uploadHandler from "../api/admin/_lib/handlers/upload.js";
 import mediaHandler from "../api/admin/_lib/handlers/media.js";
 import adminRouter, { resolveAdminRoute } from "../api/admin.js";
+import gtAuthRouter, { resolveGtAuthRoute } from "../api/gt/auth.js";
+import {
+  CREATE_EMAIL_VERIFICATIONS_SQL,
+  hashVerificationCode,
+  verifyVerificationCode,
+} from "../api/gt/_lib/emailVerification.js";
 import publicProjectsHandler from "../api/projects.js";
 import sitemapHandler from "../api/sitemap.js";
 import {
@@ -703,6 +710,14 @@ test("login handler: ADMIN_NOT_CONFIGURED 503, wrong creds 401, valid creds 200 
     blobConfigured: false,
   });
 
+  const csrfOut = mockReqRes({
+    method: "POST",
+    headers: { cookie: cookiePair, origin: "https://evil.example" },
+  });
+  logoutHandler(csrfOut.req, csrfOut.res);
+  assert.equal(csrfOut.res.statusCode, 403);
+  assert.equal(csrfOut.res.headers["set-cookie"], undefined);
+
   const out = mockReqRes({ method: "POST", headers: { cookie: cookiePair } });
   logoutHandler(out.req, out.res);
   assert.equal(out.res.statusCode, 200);
@@ -1124,6 +1139,7 @@ test("schema.sql matches auto-DDL in portfolioDb and vercel/robots/public-sitema
     CREATE_PORTFOLIO_PROJECTS_SQL,
     CREATE_PORTFOLIO_META_SQL,
     CREATE_ADMIN_LOGIN_ATTEMPTS_SQL,
+    CREATE_EMAIL_VERIFICATIONS_SQL,
   ]) {
     assert.ok(schemaSql.includes(ddl.replace(/\r\n/g, "\n")), `schema.sql must contain: ${ddl.slice(0, 50)}`);
   }
@@ -1147,6 +1163,21 @@ test("schema.sql matches auto-DDL in portfolioDb and vercel/robots/public-sitema
   const spaRewriteIndex = vercelConfig.rewrites.findIndex((r) => r.source === "/((?!api/).*)");
   assert.ok(spaRewriteIndex > vercelConfig.rewrites.indexOf(adminRewrite));
 
+  const gtAuthRewrite = vercelConfig.rewrites.find((r) => r.source === "/api/gt/auth/:path*");
+  assert.ok(gtAuthRewrite, "vercel.json must route /api/gt/auth/:path* to the single GT auth function");
+  assert.equal(gtAuthRewrite.destination, "/api/gt/auth?__path=:path*");
+  assert.ok(spaRewriteIndex > vercelConfig.rewrites.indexOf(gtAuthRewrite));
+
+  const adminSubHeaderRule = vercelConfig.headers.find((h) => h.source === "/admin/(.*)");
+  assert.ok(adminSubHeaderRule, "vercel.json must set noindex/no-store on /admin/* subpaths too");
+  assert.equal(adminSubHeaderRule.headers.find((h) => h.key === "X-Robots-Tag")?.value, "noindex, nofollow");
+  assert.equal(adminSubHeaderRule.headers.find((h) => h.key === "Cache-Control")?.value, "no-store");
+
+  const hstsRule = vercelConfig.headers
+    .find((h) => h.source === "/(.*)")
+    ?.headers.find((h) => h.key === "Strict-Transport-Security");
+  assert.match(hstsRule?.value || "", /includeSubDomains/);
+
   // Vercel Hobby allows at most 12 Serverless Functions per deployment (non-framework).
   const apiDir = new URL("../api/", import.meta.url);
   function listFunctionFiles(dirUrl) {
@@ -1166,11 +1197,76 @@ test("schema.sql matches auto-DDL in portfolioDb and vercel/robots/public-sitema
   );
   assert.ok(functionFiles.some((f) => f.endsWith("/api/admin.js")));
   assert.ok(functionFiles.filter((f) => f.includes("/api/admin/")).length === 0);
+  assert.ok(functionFiles.some((f) => f.endsWith("/api/gt/auth.js")));
+  assert.ok(functionFiles.filter((f) => f.includes("/api/gt/auth/")).length === 0);
+  assert.equal(functionFiles.length, 8, `Expected 8 consolidated Serverless functions, got: ${functionFiles.join(", ")}`);
 
   const robotsTxt = fs.readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8");
   assert.match(robotsTxt, /Disallow: \/admin/);
 
   assert.equal(fs.existsSync(new URL("../public/sitemap.xml", import.meta.url)), false);
+});
+
+test("consolidated /api/gt/auth router: resolves routes safely, 404s unknown paths and delegates methods", async () => {
+  assert.equal(resolveGtAuthRoute({ query: { __path: "login" }, url: "/api/gt/auth" })?.route, "login");
+  assert.equal(resolveGtAuthRoute({ query: {}, url: "/api/gt/auth/register" })?.route, "register");
+  assert.equal(resolveGtAuthRoute({ query: {}, url: "/api/gt/auth/request-code?x=1" })?.route, "request-code");
+  assert.equal(resolveGtAuthRoute({ query: {}, url: "/api/gt/auth/me" })?.route, "me");
+  for (const bad of ["", "unknown", "../gt/auth/me", "..", "a\\b", "%2e%2e", "auth/login", "me/extra", "me//x", "a%20b"]) {
+    assert.equal(resolveGtAuthRoute({ query: { __path: bad }, url: "/api/gt/auth" }), null, `should reject: ${bad}`);
+  }
+
+  for (const bad of ["", "unknown", "../login", "auth/login"]) {
+    const { req, res } = mockReqRes({ method: "GET", query: { __path: bad }, url: "/api/gt/auth" });
+    await gtAuthRouter(req, res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.headers["cache-control"], "no-store");
+    assert.deepEqual(res.body, { error: "Not found." });
+  }
+
+  {
+    const { req, res } = mockReqRes({ method: "GET", url: "/api/gt/auth/me" });
+    await gtAuthRouter(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { user: null });
+    assert.equal(res.headers["cache-control"], "no-store");
+  }
+  {
+    const { req, res } = mockReqRes({ method: "GET", query: { __path: "login" }, url: "/api/gt/auth?__path=login" });
+    await gtAuthRouter(req, res);
+    assert.equal(res.statusCode, 405);
+  }
+  {
+    // Honeypot through the consolidated router returns generic 200 without needing DB or SMTP
+    const { req, res } = mockReqRes({
+      method: "POST",
+      query: { __path: "request-code" },
+      url: "/api/gt/auth/request-code",
+      body: { email: "bot@example.com", website: "https://spam.example" },
+    });
+    await gtAuthRouter(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { ok: true, expiresInMinutes: 10 });
+  }
+});
+
+test("verification code hashing uses keyed HMAC-SHA256 with timing-safe verification", () => {
+  process.env.JWT_SECRET = TEST_SECRET;
+  const code = "482910";
+  const h1 = hashVerificationCode(code);
+  const h2 = hashVerificationCode(code);
+  assert.equal(h1, h2);
+  assert.match(h1, /^[0-9a-f]{64}$/);
+  assert.notEqual(h1, crypto.createHash("sha256").update(code).digest("hex"));
+
+  process.env.JWT_SECRET = TEST_SECRET + "-rotated";
+  assert.notEqual(hashVerificationCode(code), h1, "HMAC hash must depend on server secret");
+  process.env.JWT_SECRET = TEST_SECRET;
+
+  assert.equal(verifyVerificationCode(code, h1), true);
+  assert.equal(verifyVerificationCode("482911", h1), false);
+  assert.equal(verifyVerificationCode(code, "deadbeef"), false);
+  assert.equal(verifyVerificationCode(code, ""), false);
 });
 
 test("consolidated /api/admin router: routes every endpoint, forwards :id, enforces auth/CSRF and 404s unknown paths", async () => {
@@ -2023,5 +2119,5 @@ test("admin router exposes media route inside the single admin function (serverl
     }
     return n;
   }
-  assert.equal(countFunctions(apiDir), 12);
+  assert.equal(countFunctions(apiDir), 8);
 });

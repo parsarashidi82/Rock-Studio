@@ -40,7 +40,7 @@ import jam42Thumb from "@/assets/projects/jam-42-thumb.webp";
  * @property {string} image - تصویر کاور اصلی پروژه
  * @property {string} [scrollImage] - تصویر فشرده و بهینه ۷۰۰ پیکسل برای اسکرول دیواره
  * @property {string} [fullImage] - تصویر باکیفیت و اسکرول‌پذیر وب‌سایت
- * @property {string} [video] - مسیر فایل ویدیوی باکیفیت ۴K کیس‌استادی
+ * @property {string} [video] - مسیر فایل ویدیوی باکیفیت HD کیس‌استادی
  * @property {HoverClip} [hoverClip] - بازه زمانی کلیپ پیش‌نمایش متحرک در هاور دیواره
  * @property {string} client - نام مشتری یا کارفرما
  * @property {string} year - سال تولید

@@ -24,7 +24,8 @@ export default function Work() {
     () =>
       projects.map((p) => ({
         image: p.image,
-        fullImage: p.scrollImage || p.fullImage,
+        scrollImage: p.scrollImage,
+        fullImage: p.fullImage,
         video: p.video,
         hoverClip: p.hoverClip,
         slug: p.slug,

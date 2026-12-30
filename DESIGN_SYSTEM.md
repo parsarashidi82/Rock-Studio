@@ -69,6 +69,9 @@ flowchart LR
 
 - **فونت اصلی عنوان و متون:** `Inter, system-ui, -apple-system, sans-serif`
 - **فونت کدهای فنی، لیبل‌ها و متاداده:** `ui-monospace, SFMono-Regular, Menlo, monospace`
+- **فونت پیکسلی کمپین Growing Together:** `"DotGothic16", monospace`
+
+> **نحوه بارگذاری فونت‌ها:** فونت‌های وب `Inter` (وزن‌های ۴۰۰ تا ۷۰۰) و `DotGothic16` از Google Fonts و از طریق `<link rel="preconnect">` و `<link rel="stylesheet">` در `<head>` فایل `index.html` (همراه با `display=swap` تا متن هرگز نامرئی نماند) بارگذاری می‌شوند. از `@import` داخل فایل‌های CSS استفاده نمی‌شود زیرا کشف فایل فونت را زنجیره‌ای و دیرتر می‌کند و در CSS تقسیم‌شده (Code-split) صفحه کمپین با تأخیر اعمال می‌شد. ویژگی‌های سند اصلی `lang="en" dir="ltr"` هستند تا ترتیب چیدمان هنگام بار اول (پیش از اجرای React) هم لاتین باقی بماند. ویدیوهای کیس‌استادی در باندل با کیفیت HD (حداکثر 1080p) سرو می‌شوند و برچسب رابط کاربری «HD Video» است.
 
 ### مقیاس واکنش‌گرا (Fluid Scale):
 

@@ -107,8 +107,11 @@ export function createWorldEngine(canvas, callbacks = {}) {
   let pinchDist = 0;
   let paused = false;
   let destroyed = false;
+  let lastHoverAt = 0;
+  let lastHoverKey = null;
 
   const spriteCache = new WeakMap();
+  const starCellCache = new Map();
   let rokCanvasCache = null;
 
   function getTreeCanvas(tree) {
@@ -283,10 +286,21 @@ export function createWorldEngine(canvas, callbacks = {}) {
     }
   }
 
-  function drawFrame(now) {
+  function syncLoop() {
     if (destroyed) return;
-    rafId = requestAnimationFrame(drawFrame);
-    if (paused || document.hidden) return;
+    if (paused || document.hidden) {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    } else if (rafId === null) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
+  }
+
+  function drawFrame(now) {
+    rafId = null;
+    if (destroyed || paused || document.hidden) return;
 
     const t = still ? 0 : now / 1000;
     for (const k in cam) cam[k] += (goal[k] - cam[k]) * 0.14;
@@ -295,19 +309,29 @@ export function createWorldEngine(canvas, callbacks = {}) {
     ctx.clearRect(0, 0, width, height);
     ctx.imageSmoothingEnabled = false;
 
-    // ستاره‌های چشمک‌زن کیهانی
+    // ستاره‌های چشمک‌زن کیهانی (مختصات پایه و فاز هر سلول یک بار ساخته و کش می‌شود)
     const S0 = 400;
     const [x0, y0] = wld(0, 0);
     const [x1, y1] = wld(width, height);
     const u = Math.max(2, 4 * cam.z);
     for (let j = Math.floor(y0 / S0); j <= y1 / S0; j++) {
       for (let i = Math.floor(x0 / S0); i <= x1 / S0; i++) {
-        const r = rnd((((i * 92837111) ^ (j * 689287499)) >>> 0) % 2147483000);
-        for (let n = 0; n < 6; n++) {
-          const [a, b] = scr((i + r()) * S0, (j + r()) * S0);
-          ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t + r() * 6);
+        const cellKey = i + ":" + j;
+        let cellStars = starCellCache.get(cellKey);
+        if (!cellStars) {
+          const r = rnd((((i * 92837111) ^ (j * 689287499)) >>> 0) % 2147483000);
+          cellStars = [];
+          for (let n = 0; n < 6; n++) {
+            cellStars.push({ ox: r(), oy: r(), phase: r() * 6, cross: n === 0 });
+          }
+          if (starCellCache.size > 512) starCellCache.clear();
+          starCellCache.set(cellKey, cellStars);
+        }
+        for (const st of cellStars) {
+          const [a, b] = scr((i + st.ox) * S0, (j + st.oy) * S0);
+          ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t + st.phase);
           ctx.fillStyle = stageOneComplete ? "#7dd3fc" : "#8f86d0";
-          if (n) ctx.fillRect(a, b, u, u);
+          if (!st.cross) ctx.fillRect(a, b, u, u);
           else {
             ctx.fillRect(a - u * 2, b, u * 5, u);
             ctx.fillRect(a, b - u * 2, u, u * 5);
@@ -435,6 +459,8 @@ export function createWorldEngine(canvas, callbacks = {}) {
       ctx.stroke();
       ctx.restore();
     }
+
+    rafId = requestAnimationFrame(drawFrame);
   }
 
   const onResize = () => fit();
@@ -454,7 +480,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
       // زوم دوانگشتی روی موبایل؛ حرکت تک‌انگشتی تا بلند کردن انگشت‌ها متوقف می‌شود
       down = null;
       pinchDist = currentPinchDistance();
-      callbacks.onHover?.(null);
+      emitHover(null, null);
       return;
     }
     down = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, id: e.pointerId };
@@ -467,7 +493,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
       const dist = currentPinchDistance();
       if (pinchDist > 0 && dist > 0) zoomBy(dist / pinchDist);
       pinchDist = dist;
-      callbacks.onHover?.(null);
+      emitHover(null, null);
       return;
     }
     const r = canvas.getBoundingClientRect();
@@ -484,41 +510,58 @@ export function createWorldEngine(canvas, callbacks = {}) {
     }
     if (e.pointerType === "mouse") {
       const found = hitTest(mx, my);
-      callbacks.onHover?.(
-        found && !down
+      const hoverTree = found && !down ? found.tree : null;
+      // محدودسازی فراخوانی onHover (setState در React) به حداکثر ~۲۵ بار در ثانیه هنگام حرکت روی همان درخت
+      emitHover(
+        hoverTree
           ? {
-              owner: found.tree.owner,
+              owner: hoverTree.owner,
               label: isRokIsland(found.island)
                 ? "Rok's Island"
-                : `${found.tree.owner}’s tree`,
+                : `${hoverTree.owner}’s tree`,
               x: e.clientX,
               y: e.clientY,
             }
-          : null
+          : null,
+        hoverTree ? (hoverTree.id ?? found.island.id ?? "tree") : null
       );
     }
+  };
+  const emitHover = (payload, key = null) => {
+    const nowMs = performance.now();
+    if (key === lastHoverKey && nowMs - lastHoverAt < 40) return;
+    lastHoverAt = nowMs;
+    lastHoverKey = key;
+    callbacks.onHover?.(payload);
   };
   const clearPointer = () => {
     down = null;
     pointers.clear();
     pinchDist = 0;
+    lastHoverKey = null;
     callbacks.onHover?.(null);
   };
   const onPointerCancel = (e) => {
     pointers.delete(e.pointerId);
+    if (down && down.id === e.pointerId) down = null;
     if (pointers.size < 2) pinchDist = 0;
-    clearPointer();
+    if (pointers.size === 0) emitHover(null, null);
+    try {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore release errors
+    }
   };
   const onPointerLeave = () => {
-    if (!down && pointers.size < 2) callbacks.onHover?.(null);
+    if (!down && pointers.size < 2) emitHover(null, null);
   };
   const onPointerUp = (e) => {
     const d = down;
     const wasPinching = pointers.size >= 2;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinchDist = 0;
-    down = null;
-    callbacks.onHover?.(null);
+    if (!d || d.id === e.pointerId) down = null;
+    emitHover(null, null);
     if (d && d.id !== undefined) {
       try {
         if (canvas.hasPointerCapture(d.id)) canvas.releasePointerCapture(d.id);
@@ -554,7 +597,10 @@ export function createWorldEngine(canvas, callbacks = {}) {
   goal = { ...cam, z: homeZoom() };
   cam.z = goal.z;
 
+  const onVisibilityChange = () => syncLoop();
+
   window.addEventListener("resize", onResize);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
@@ -562,7 +608,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
   canvas.addEventListener("pointerleave", onPointerLeave);
   canvas.addEventListener("lostpointercapture", onPointerCancel);
   canvas.addEventListener("wheel", onWheel, { passive: false });
-  rafId = requestAnimationFrame(drawFrame);
+  syncLoop();
 
   return {
     setData({ islands: nextIslands, user, stageOneDone }) {
@@ -573,6 +619,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
     setPaused(value) {
       paused = Boolean(value);
       if (paused) clearPointer();
+      syncLoop();
     },
     zoomTo,
     zoomBy,
@@ -589,8 +636,10 @@ export function createWorldEngine(canvas, callbacks = {}) {
     },
     destroy() {
       destroyed = true;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);

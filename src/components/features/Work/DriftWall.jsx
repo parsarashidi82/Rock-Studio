@@ -168,7 +168,7 @@ function DriftColumn({ c, scrollYProgress, children, className }) {
  * - آرایش ماتریس سه‌بعدی با زاویه دید پرسپکتیو (Perspective 3D Transform)
  * - تفکیک ستون‌ها به ۳ ستون در موبایل و ۵ ستون در دسکتاپ
  * - افکت پارالاکس حرکتی ماوس روی صفحه
- * - تشخیص هوشمند ضربه و کلیک روی کاشی‌ها حتی در زوایای سه‌بعدی (elementFromPoint)
+ * - تشخیص هوشمند ضربه و کلیک روی کاشی‌ها حتی در زوایای سه‌بعدی (بدون elementFromPoint پرهزینه در حلقه حرکت)
  * - پخش خودکار پیش‌نمایش ویدیو با هاور کاربر و بازگشت نرم به پوستر اولیه
  * 
  * @param {Object} props
@@ -221,6 +221,7 @@ const DriftWall = ({
   const pointerRef = useRef({ x: 0, y: 0 });
   const pointerDampedRef = useRef({ x: 0, y: 0 });
   const lastTsRef = useRef(null);
+  const inViewRef = useRef(true);
 
   const [containerHeight, setContainerHeight] = useState(600);
   const [activeId, setActiveId] = useState(null);
@@ -301,7 +302,25 @@ const DriftWall = ({
   );
 
   useEffect(() => {
+    let cancelled = false;
+    const applyStatic = () => {
+      applyPlaneTransform(0, 0);
+      for (let c = 0; c < trackRefs.current.length; c++) {
+        const el = trackRefs.current[c];
+        if (el) {
+          el.style.transform = `translate3d(0, ${-(offsetsRef.current[c] ?? 0)}px, 0)`;
+        }
+      }
+    };
+
+    const stopLoop = () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      lastTsRef.current = null;
+    };
+
     const animate = (ts) => {
+      rafRef.current = null;
       if (lastTsRef.current === null) lastTsRef.current = ts;
       const dt = Math.min(0.05, Math.max(0, ts - lastTsRef.current) / 1000);
       lastTsRef.current = ts;
@@ -319,42 +338,63 @@ const DriftWall = ({
         pointerDampedRef.current.y,
       );
 
-      if (!reduced) {
-        for (let c = 0; c < trackRefs.current.length; c++) {
-          const meta = columnMeta[c];
-          if (!meta) continue;
-          const paused = wallHoveredRef.current && pauseOnHover;
-          const factor = paused || hoveredColRef.current === c ? 0 : 1;
-          const target = baseVelocities[c] * factor;
+      for (let c = 0; c < trackRefs.current.length; c++) {
+        const meta = columnMeta[c];
+        if (!meta) continue;
+        const paused = wallHoveredRef.current && pauseOnHover;
+        const factor = paused || hoveredColRef.current === c ? 0 : 1;
+        const target = baseVelocities[c] * factor;
 
-          const ease = 1 - Math.exp(-dt / (target === 0 ? 0.16 : 0.28));
-          velocitiesRef.current[c] +=
-            (target - velocitiesRef.current[c]) * ease;
-          let next =
-            (offsetsRef.current[c] ?? 0) + velocitiesRef.current[c] * dt;
-          next = ((next % meta.copyHeight) + meta.copyHeight) % meta.copyHeight;
-          offsetsRef.current[c] = next;
+        const ease = 1 - Math.exp(-dt / (target === 0 ? 0.16 : 0.28));
+        velocitiesRef.current[c] +=
+          (target - velocitiesRef.current[c]) * ease;
+        let next =
+          (offsetsRef.current[c] ?? 0) + velocitiesRef.current[c] * dt;
+        next = ((next % meta.copyHeight) + meta.copyHeight) % meta.copyHeight;
+        offsetsRef.current[c] = next;
 
-          const el = trackRefs.current[c];
-          if (el) el.style.transform = `translate3d(0, ${-next}px, 0)`;
-        }
-      } else {
-        for (let c = 0; c < trackRefs.current.length; c++) {
-          const el = trackRefs.current[c];
-          const meta = columnMeta[c];
-          if (el && meta)
-            el.style.transform = `translate3d(0, ${-(offsetsRef.current[c] ?? 0)}px, 0)`;
-        }
+        const el = trackRefs.current[c];
+        if (el) el.style.transform = `translate3d(0, ${-next}px, 0)`;
       }
 
+      if (!cancelled && !reduced && inViewRef.current && !document.hidden) {
+        rafRef.current = requestAnimationFrame(animate);
+      } else {
+        lastTsRef.current = null;
+      }
+    };
+
+    const syncLoop = () => {
+      stopLoop();
+      if (reduced || !inViewRef.current || document.hidden) {
+        pointerDampedRef.current = { x: 0, y: 0 };
+        applyStatic();
+        return;
+      }
       rafRef.current = requestAnimationFrame(animate);
     };
 
-    rafRef.current = requestAnimationFrame(animate);
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              inViewRef.current = entries[0]?.isIntersecting ?? true;
+              syncLoop();
+            },
+            { rootMargin: "150px" }
+          )
+        : null;
+    if (io && containerRef.current) io.observe(containerRef.current);
+
+    const onVisibility = () => syncLoop();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    syncLoop();
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      lastTsRef.current = null;
+      cancelled = true;
+      stopLoop();
+      if (io) io.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [
     baseVelocities,
@@ -364,6 +404,15 @@ const DriftWall = ({
     reduced,
     applyPlaneTransform,
   ]);
+
+  useEffect(() => {
+    return () => {
+      if (releaseTimerRef.current) {
+        clearTimeout(releaseTimerRef.current);
+        releaseTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const activate = useCallback((id, index) => {
     if (releaseTimerRef.current) {
@@ -394,8 +443,7 @@ const DriftWall = ({
           y: (e.clientY - rect.top) / rect.height - 0.5,
         };
       }
-      const hit = document.elementFromPoint(e.clientX, e.clientY);
-      const tile = hit && hit.closest ? hit.closest("[data-tile-id]") : null;
+      const tile = e.target?.closest ? e.target.closest("[data-tile-id]") : null;
       if (!tile) {
         if (activeIdRef.current !== null && !releaseTimerRef.current) {
           releaseTimerRef.current = setTimeout(() => {
@@ -425,8 +473,7 @@ const DriftWall = ({
   }, [release]);
 
   const handlePointerDown = useCallback((e) => {
-    const hit = document.elementFromPoint(e.clientX, e.clientY);
-    const tile = hit?.closest?.("[data-tile-id]");
+    const tile = e.target?.closest?.("[data-tile-id]");
     downRef.current = {
       id: tile?.dataset.tileId ?? activeIdRef.current,
       x: e.clientX,
@@ -539,10 +586,12 @@ const DriftWall = ({
     "group-[.is-active]/tile:opacity-0 group-focus-visible/tile:opacity-0",
   );
 
-  const renderTile = (item, id, colIndex) => {
+  const renderTile = (item, id, colIndex, copyIndex = 0) => {
     const isCurrentActive = activeId === id;
     const isVideo = Boolean(item.video);
-    const isScrollable = Boolean(item.fullImage && !isVideo);
+    const scrollSrc = item.scrollImage || item.fullImage;
+    const isScrollable = Boolean(scrollSrc && !isVideo);
+    const imgLoading = copyIndex === 0 ? "eager" : "lazy";
 
     const inner = (
       <span className={innerClass}>
@@ -561,9 +610,9 @@ const DriftWall = ({
           />
         ) : isScrollable ? (
           <img
-            src={item.fullImage}
+            src={scrollSrc}
             alt={item.title ?? ""}
-            loading="eager"
+            loading={imgLoading}
             decoding="async"
             draggable={false}
             className={scrollImgClass}
@@ -572,7 +621,7 @@ const DriftWall = ({
           <img
             src={item.image}
             alt={item.title ?? ""}
-            loading="eager"
+            loading={imgLoading}
             decoding="async"
             draggable={false}
             className={imgClass}
@@ -656,7 +705,7 @@ const DriftWall = ({
               >
                 {copies.map((_, copyIndex) =>
                   col.map((item, itemIndex) =>
-                    renderTile(item, `${c}-${copyIndex}-${itemIndex}`, c),
+                    renderTile(item, `${c}-${copyIndex}-${itemIndex}`, c, copyIndex),
                   ),
                 )}
               </div>

@@ -1,11 +1,12 @@
-import { getPool, isDbConfigured } from "../_lib/db.js";
+import { getPool, isDbConfigured } from "../db.js";
 import {
   verifyPassword,
   signSessionToken,
   setSessionCookie,
   isAuthConfigured,
-} from "../_lib/auth.js";
-import { checkRateLimit } from "../_lib/rateLimit.js";
+  isGtSameOriginRequest,
+} from "../auth.js";
+import { checkRateLimit } from "../rateLimit.js";
 
 /**
  * POST /api/gt/auth/login
@@ -17,6 +18,10 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  if (!isGtSameOriginRequest(req)) {
+    return res.status(403).json({ error: "Cross-origin request rejected." });
   }
 
   const rate = checkRateLimit(req, "gt_login", 15, 60_000);

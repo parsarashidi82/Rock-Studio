@@ -5,15 +5,15 @@
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
 - **پنل مدیریت پورتفولیو (مخفی از نوبار، `noindex`):** <https://rock-studio-mu.vercel.app/admin>
-- **نسخه فعلی:** `0.19.0`
+- **نسخه فعلی:** `0.19.34`
 
 ---
 
 ## ۱. پیش‌نیازها
 
-- **Node.js نسخه `26.x`** (در فیلد `engines` در `package.json` تعیین شده و همان نسخه روی Vercel هم استفاده می‌شود).
+- **Node.js نسخه `24` یا بالاتر** (فیلد `engines` در `package.json` مقدار `>=24.0.0` دارد تا هم Node 24 محلی و هم Node 26 ورسل بدون خطای `EBADENGINE` کار کنند؛ نسخه Node روی Vercel در Project Settings → Node.js Version تعیین می‌شود).
 - یک خوشه **TiDB Cloud Starter** (یا MySQL 8+ سازگار) برای ثبت کاربران و درخت‌های کمپین.
-- یک حساب **Gmail** همراه با **App Password** (رمز عبور ۱۶ رقمی اختصاصی اپلیکیشن، نه رمز اصلی جیمیل) برای ارسال پیام‌های فرم تماس.
+- یک حساب **Gmail** همراه با **App Password** (رمز عبور ۱۶ رقمی اختصاصی اپلیکیشن، نه رمز اصلی جیمیل) برای ارسال پیام‌های فرم تماس **و کدهای تأیید ایمیل ثبت‌نام کمپین**.
 
 ---
 
@@ -54,8 +54,9 @@ copy .env.example .env.local
 | `MYSQL_SSL` | اختیاری (پیش‌فرض `true`) | ارتباط امن TLS با دیتابیس ابری |
 | `MYSQL_TLS_REJECT_UNAUTHORIZED` | اختیاری (پیش‌فرض `true`) | اعتبارسنجی گواهی TLS سرور فعال است؛ فقط در صورت خطای گواهی خاص در محیط لوکال موقتاً `false` بگذارید |
 | `JWT_SECRET` | برای کمپین (و مشتق کلید مدیر) | کلید امضای توکن نشست JWT — **حداقل ۱۶ کاراکتر** اجباری است و شدیداً توصیه می‌شود **حداقل ۳۲ کاراکتر تصادفی قوی** باشد |
-| `GMAIL_USER` | برای فرم تماس | آدرس ایمیل Gmail که پیام‌ها از آن ارسال و به آن تحویل داده می‌شوند |
-| `GMAIL_APP_PASSWORD` | برای فرم تماس | رمز ۱۶ کاراکتری App Password جیمیل (فاصله‌های آن خودکار حذف می‌شوند) |
+| `GMAIL_USER` | برای فرم تماس و کدهای تأیید ایمیل GT | آدرس ایمیل Gmail که پیام‌های تماس و کدهای ۶ رقمی ثبت‌نام کمپین از آن ارسال می‌شوند (کدها به همان ایمیل کاربر ارسال می‌شوند و پیام فرم تماس به همین آدرس تحویل داده می‌شود) |
+| `GMAIL_APP_PASSWORD` | برای فرم تماس و کدهای تأیید ایمیل GT | رمز ۱۶ کاراکتری App Password جیمیل (فاصله‌های آن خودکار حذف می‌شوند). بدون این دو متغیر فرم تماس و درخواست کد ثبت‌نام (`request-code`) پاسخ `503` می‌دهند، اما ورود کاربران قبلی (`login`) و سایت عمومی همچنان کار می‌کنند |
+| `GT_EMAIL_GLOBAL_HOURLY_MAX` | اختیاری (پیش‌فرض `60`) | سقف سراسری تعداد کدهای تأیید ایمیل صادرشده در هر ساعت در کل دیتابیس (ترمز ضداسپم بین تمام اینستنس‌های Serverless) |
 | `ADMIN_USERNAME` | برای پنل مدیر `/admin` | نام کاربری مدیر پورتفولیو (کاملاً جدا از کاربران کمپین) |
 | `ADMIN_PASSWORD_HASH` | برای پنل مدیر `/admin` | **هش bcrypt** رمز عبور مدیر (رمز متن‌باز را هرگز در env قرار ندهید) |
 | `ADMIN_JWT_SECRET` | اختیاری | کلید امضای جداگانه توکن مدیر (حداقل ۳۲ کاراکتر). اگر تنظیم نشود، سیستم با HMAC-SHA256 و domain separator اختصاصی از `JWT_SECRET` کلید مجزا مشتق می‌کند |
@@ -108,7 +109,9 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 
 ساختار جداول در فایل `database/schema.sql` قرار دارد. برای ساخت جداول روی یک دیتابیس خالی، محتوای این فایل را در **TiDB Cloud → SQL Editor** اجرا کنید (یا با کلاینت MySQL import کنید). تمام دستورات `CREATE TABLE IF NOT EXISTS` هستند و داده‌های موجود را پاک نمی‌کنند.
 
-جدول `tree_views` (برای ثبت بازدید یکتای هر کاربر لاگین‌شده به ازای هر درخت با قید `UNIQUE(tree_id, user_id)`) علاوه بر فایل اسکیما، در اولین درخواست `view` به صورت خودکار با `CREATE TABLE IF NOT EXISTS` ساخته می‌شود. اگر کاربر دیتابیس مجوز `CREATE` نداشته باشد، برنامه خطا نمی‌دهد و فقط شمارنده بازدید را افزایش نمی‌دهد؛ در این حالت کافی است دستور ساخت `tree_views` را یک بار در **TiDB SQL Editor** اجرا کنید تا سیستم بلافاصله (حداکثر پس از ۶۰ ثانیه) فعال شود.
+جدول `tree_views` (برای ثبت بازدید یکتای هر کاربر لاگین‌شده به ازای هر درخت با قید `UNIQUE(tree_id, user_id)`) و جدول `email_verifications` (کدهای تأیید ایمیل ثبت‌نام با `code_hash` و `expires_at`) و جدول `admin_login_attempts` علاوه بر فایل اسکیما، در اولین استفاده به صورت خودکار با `CREATE TABLE IF NOT EXISTS` ساخته می‌شوند (ساخت جدول `email_verifications` همیشه روی Pool و **خارج از تراکنش** اجرا می‌شود تا Implicit Commit تراکنش دیگری رخ ندهد). اگر کاربر دیتابیس مجوز `CREATE` نداشته باشد، برای `tree_views` برنامه خطا نمی‌دهد و فقط شمارنده بازدید را افزایش نمی‌دهد؛ در این حالت کافی است دستور ساخت جدول را یک بار در **TiDB SQL Editor** اجرا کنید تا سیستم بلافاصله (حداکثر پس از ۶۰ ثانیه) فعال شود.
+
+> **نکته ایندکس‌های جداول از قبل موجود:** دستور `CREATE TABLE IF NOT EXISTS` ایندکس جدید را به جدولی که از قبل ساخته شده اضافه نمی‌کند (و هیچ `DROP INDEX` یا Migration مخربی در کد اجرا نمی‌شود). ایندکس‌های اصلی `(email)` و `(expires_at)` در جدول `email_verifications` از قبل وجود دارند. افزودن ایندکس‌های کمکی `idx_email_verif_lookup (email, used_at, id)` و `idx_admin_login_reset (reset_at)` برای جداول از قبل موجود **اختیاری** است و در صورت تمایل می‌توانید پس از بررسی وجودشان در `information_schema.STATISTICS` در TiDB SQL Editor اجرا کنید.
 
 > **نکته ریجن سرورها:** در `vercel.json` مقدار `"regions": ["fra1"]` (فرانکفورت، `eu-central-1`) تنظیم شده است تا توابع Serverless نزدیک خوشه TiDB در فرانکفورت اجرا شوند و تأخیر اتصال دیتابیس به حداقل برسد (پلن Hobby Vercel فقط یک ریجن را پشتیبانی می‌کند).
 
@@ -125,8 +128,9 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 │   ├── admin/_lib/               # ماژول‌های داخلی مدیر (auth, http, validation, portfolioDb, mediaLibrary, loginGuard, seedProjects — تابع جدا نیستند)
 │   │   └── handlers/             # هندلرهای login, logout, me, projects, projectById, reorder, restore, upload, media
 │   └── gt/                       # APIهای کمپین Growing Together
-│       ├── _lib/                 # منطق خالص و ماژول‌های مشترک (auth, db, campaign, pixelArt, rateLimit, validation, views, contactGuard)
-│       ├── auth/                 # register, login, logout, me
+│       ├── auth.js               # تابع واحد روتر /api/gt/auth/:path* (login, logout, me, register, request-code)
+│       ├── _lib/                 # منطق خالص و ماژول‌های مشترک (auth, db, campaign, pixelArt, rateLimit, validation, views, emailVerification, mailer, ...)
+│       │   └── authHandlers/     # هندلرهای login, logout, me, register, request-code (داخل _lib تابع جدا محسوب نمی‌شوند)
 │       ├── campaign.js           # وضعیت مراحل و سیاره‌های بازشده کمپین (فقط خواندنی در GET)
 │       ├── trees.js              # دریافت درخت‌های سیاره (GET) و کاشت/ویرایش درخت (POST)
 │       └── trees/[id]/interact.js # ثبت بازدید یکتای کاربران لاگین‌شده، لایک و آنلایک اتمیک
@@ -140,10 +144,10 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 │   ├── lib/                      # constants, seo, fetchJson, projectsStore, projectsRuntime, adminApi, preloadImages
 │   ├── pages/                    # Home, ProjectDetail, GrowingTogether, Admin (lazy), NotFound
 │   └── App.jsx                   # روتینگ React Router + کد-اسپلیتینگ صفحات (بدون لینک عمومی به /admin)
-├── tests/                        # تست‌های واحد و هندلر با node:test شامل admin.test.mjs (بدون نیاز به دیتابیس یا اینترنت)
+├── tests/                        # تست‌های واحد و هندلر با node:test شامل admin و gt-email-verification (بدون دیتابیس/SMTP واقعی)
 ├── ARCHITECTURE.md               # راهنمای جامع معماری فنی
 ├── DESIGN_SYSTEM.md              # دیزاین سیستم و هویت بصری
-└── vercel.json                   # ریرایت /sitemap.xml و SPA، هدر X-Robots-Tag مسیر /admin و هدرهای امنیتی و کش CDN
+└── vercel.json                   # ریرایت‌های /sitemap.xml، /api/admin/*، /api/gt/auth/* و SPA، هدرهای /admin و /admin/* و هدرهای امنیتی
 ```
 
 ---
@@ -155,7 +159,7 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 | `npm run dev` | اجرای Vite (فقط فرانت‌اند) |
 | `npx vercel dev` | اجرای هم‌زمان فرانت‌اند و توابع `/api` به‌صورت محلی |
 | `npm run lint` | بررسی ESLint روی کدهای مرورگر، سرور و تست‌ها (بدون خطا و هشدار) |
-| `npm test` | اجرای ۸۰ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
+| `npm test` | اجرای ۹۶ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
 | `npm run build` | بیلد پروداکشن فرانت‌اند در پوشه `dist/` |
 | `npm run check` | اجرای کامل و پشت‌سرهم `lint` + `test` + `build` (پیش از هر کامیت اجرا شود) |
 | `npm run preview` | مشاهده محلی بیلد نهایی |
@@ -180,10 +184,16 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 
 - نشست پنل مدیر کاملاً مستقل از کاربران کمپین است: کوکی جداگانه `rok_admin` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` در پروداکشن، اعتبار ۸ ساعت) با کلید JWT مجزا/مشتق‌شده با domain separator و `issuer: "rok-studio"`, `audience: "rok-admin"`, `role: "admin"`؛ توکن `gt_session` در هیچ اندپوینت مدیر پذیرفته نمی‌شود و بالعکس.
 - محافظت CSRF در تمام مسیرهای تغییردهنده `/api/admin/*` و لاگین (رد `Sec-Fetch-Site: cross-site`، تطبیق `Origin` با هاست، و الزام `X-Requested-With: XMLHttpRequest` در نبود `Origin`) به همراه قفل ورود دائمی در جدول `admin_login_attempts` و Rate Limit حافظه‌ای.
-- مخفی بودن پنل از دید موتورهای جستجو: لینک آن در نوبار عمومی نیست، مسیر lazy-loaded است، متا `noindex, nofollow` و هدر `X-Robots-Tag: noindex, nofollow` و `Disallow: /admin` در `robots.txt` دارد.
+- مخفی بودن پنل از دید موتورهای جستجو: لینک آن در نوبار عمومی نیست، مسیر lazy-loaded است، متا `noindex, nofollow` و هدر `X-Robots-Tag: noindex, nofollow` و `Cache-Control: no-store` برای هر دو مسیر `/admin` و `/admin/*` (زیرمسیرهای کلاینت پنل) و `Disallow: /admin` در `robots.txt` دارد.
+- احراز هویت ایمیلی کمپین با کد ۶ رقمی (`request-code` + `register` در روتر واحد `/api/gt/auth`):
+  - تولید کد با `crypto.randomInt` (CSPRNG) و ذخیره **فقط هش HMAC-SHA256 کلیددار** با `JWT_SECRET` (نه کد متن‌باز و نه SHA-256 ساده قابل رزویابی) با اعتبار ۱۰ دقیقه (`UTC_TIMESTAMP()` و `timezone: "Z"` روی اتصال دیتابیس).
+  - صدور کد جدید همه کدهای قبلی استفاده‌نشده همان ایمیل را باطل می‌کند؛ حداکثر ۵ تلاش اشتباه (شمارنده `attempts` در هر تلاش اشتباه با `commit` ذخیره می‌شود نه `rollback`) و پس از آن حتی کد درست هم رد می‌شود؛ مصرف کد (`used_at`) و ساخت کاربر و جزیره در **یک تراکنش اتمیک** با قفل `SELECT ... FOR UPDATE` و امضای توکن قبل از `commit` انجام می‌شوند.
+  - ضد Enumeration: ایمیل قبلاً ثبت‌شده پاسخ `200 { ok: true, expiresInMinutes: 10 }` کاملاً یکسان می‌گیرد اما هیچ ایمیلی ارسال نمی‌شود و سهمیه ساعتی ایمیل مصرف نمی‌شود.
+  - ضداسپم چندلایه: هدف مخفی `website` با پاسخ `200` کاذب بدون مصرف سهمیه؛ Rate Limit آی‌پی (۵ درخواست در دقیقه) + سقف ۳ کد در ساعت برای هر ایمیل (هم در حافظه و هم شمارش واقعی در دیتابیس تا بین اینستنس‌ها هم اعمال شود) + ترمز سراسری ساعتی دیتابیس (`GT_EMAIL_GLOBAL_HOURLY_MAX` پیش‌فرض ۶۰)؛ پاسخ‌های `429` هدر `Retry-After` دارند. در خطای SMTP ردیف کد حذف و سهمیه‌های حافظه‌ای بازپس گرفته می‌شوند و اتصال دیتابیس پیش از انتظار SMTP آزاد می‌شود.
+  - محافظت CSRF در تمام درخواست‌های `POST` کمپین (`login`, `logout`, `register`, `request-code`، کاشت درخت و تعامل‌ها) و همچنین `POST` خروج پنل مدیر با بررسی `Sec-Fetch-Site: cross-site` و تطبیق `Origin` با هاست انجام می‌شود.
 - اعتبارسنجی سخت‌گیرانه URL مدیا و لینک بیرونی در سمت سرور (فقط `https://` بدون username/password یا مسیر محلی `/...` یا توکن داخلی `builtin:<slug>`؛ رد کامل `javascript:`, `data:`, `http:` و کاراکترهای کنترلی) و محدودیت نوع و حجم فایل در توکن آپلود Vercel Blob (فقط تصاویر رایج تا ۱۰ مگابایت و ویدیو تا ۲۰۰ مگابایت؛ SVG پذیرفته نمی‌شود).
 - کوکی نشست `gt_session` با ویژگی‌های `HttpOnly` و `SameSite=Lax` (و `Secure` در پروداکشن) و اعتبار ۱۴ روزه؛ کلید JWT پیش از هرگونه ثبت کاربر در تراکنش دیتابیس بررسی می‌شود.
-- هدرهای امنیتی (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`) در `vercel.json` تنظیم شده‌اند.
+- هدرهای امنیتی (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` با `includeSubDomains`) در `vercel.json` تنظیم شده‌اند.
 - محدودیت نرخ درخواست (`Rate Limiting`) روی فرم تماس، ورود، ثبت‌نام، کاشت درخت و لایک/بازدید (در حافظه هر اینستنس گرم Serverless؛ برای سقف سراسری در مقیاس بزرگ می‌توان Upstash Redis اضافه کرد).
 - ضداسپم فرم تماس چندلایه است و همه لایه‌ها **قبل از SMTP** اجرا می‌شوند: فیلد مخفی `website`، تله زمانی `elapsedMs` (کمتر از ۲ ثانیه)، سقف ۲۰ تلاش نامعتبر در ۱۰ دقیقه برای هر IP، مکث ۶۰ ثانیه‌ای و سقف ۳ پیام در ۱۰ دقیقه برای هر IP، سقف ۲ پیام در ساعت و ۵ پیام در روز برای هر شماره تماس (حتی با تعویض IP)، رد بی‌صدا پیام دقیقاً تکراری در ۶ ساعت، و ترمز اضطراری ۴۰ ایمیل در ساعت در هر اینستنس گرم. سهمیه‌های ارسال فقط روی پیام معتبر مصرف می‌شوند و در صورت خطای SMTP خودکار بازپس گرفته می‌شوند. کپچای Cloudflare Turnstile به دلیل افت بسته مسیر برخی اپراتورهای ایران به `challenges.cloudflare.com` و قفل شدن کاربران قانونی حذف شده است؛ هیچ اسکریپت خارجی روی فرم لود نمی‌شود و لایه‌های ضداسپم بالا به‌تنهایی از فرم محافظت می‌کنند.
 - بازدید درخت (`view`) فقط برای کاربران **لاگین‌شده** (به‌جز خود صاحب درخت) و **حداکثر یک بار در کل عمر برای هر کاربر به ازای هر درخت** ثبت می‌شود (تضمین‌شده با جدول `tree_views` و قید `UNIQUE(tree_id, user_id)`).

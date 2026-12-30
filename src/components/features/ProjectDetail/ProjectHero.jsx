@@ -70,7 +70,7 @@ export default function ProjectHero({ project }) {
             </a>
           ) : project.video ? (
             <p className="mt-2 text-base font-medium text-[#67E8F9] md:text-lg">
-              Full 4K Video
+              HD Video
             </p>
           ) : (
             <p className="mt-2 text-base font-medium text-white md:text-lg">

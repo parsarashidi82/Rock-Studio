@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS email_verifications (
   used_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_email_verif_email (email),
-  KEY idx_email_verif_expiry (expires_at)
+  KEY idx_email_verif_expiry (expires_at),
+  KEY idx_email_verif_lookup (email, used_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS campaign_stages (
@@ -155,5 +156,6 @@ CREATE TABLE IF NOT EXISTS admin_login_attempts (
   rl_key VARCHAR(64) PRIMARY KEY,
   attempts INT UNSIGNED NOT NULL DEFAULT 0,
   reset_at BIGINT UNSIGNED NOT NULL,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_admin_login_reset (reset_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

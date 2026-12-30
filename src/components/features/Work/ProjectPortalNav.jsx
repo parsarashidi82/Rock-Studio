@@ -43,6 +43,8 @@ export default function ProjectPortalNav({
   const isScrollingRef = useRef(false);
   const holdTimerRef = useRef(null);
   const didTriggerHold = useRef(false);
+  // زمان آخرین رویداد لمس برای جلوگیری از کلیک مصنوعی مرورگر (Synthetic Click) پس از لمس موبایل
+  const lastTouchTimeRef = useRef(0);
 
   // هدایت به پروژه بعدی یا قبلی
   const triggerNavigation = useCallback(
@@ -123,8 +125,9 @@ export default function ProjectPortalNav({
   const handleTouchStart = (side, e) => {
     if (e.touches.length !== 1) return;
     const touch = e.touches[0];
+    lastTouchTimeRef.current = performance.now();
     touchStartPos.current = { x: touch.clientX, y: touch.clientY };
-    touchStartTime.current = performance.now();
+    touchStartTime.current = lastTouchTimeRef.current;
     isScrollingRef.current = false;
     didTriggerHold.current = false;
 
@@ -161,6 +164,7 @@ export default function ProjectPortalNav({
   };
 
   const handleTouchEnd = (side, targetProject) => {
+    lastTouchTimeRef.current = performance.now();
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
@@ -168,6 +172,7 @@ export default function ProjectPortalNav({
 
     // اگر ۲ ثانیه نگه داشته بود و پیش‌نمایش باز شد، کلیک سریع انجام ندهد تا کاربر بتواند پیش‌نمایش را ببیند
     if (didTriggerHold.current) {
+      didTriggerHold.current = false;
       return;
     }
 
@@ -180,32 +185,54 @@ export default function ProjectPortalNav({
     }
   };
 
+  const handleTouchCancel = () => {
+    lastTouchTimeRef.current = performance.now();
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    isScrollingRef.current = false;
+    didTriggerHold.current = false;
+    setMobilePreview(null);
+  };
+
   useEffect(() => {
     return () => {
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     };
   }, []);
 
-  // انیمیشن فریم به فریم برای تعقیب روان ماوس (Lerp) در دسکتاپ
+  // انیمیشن فریم به فریم برای تعقیب روان ماوس (Lerp) در دسکتاپ — فقط وقتی نشانگر در ناحیه فعال است اجرا می‌شود
   useEffect(() => {
     const tick = () => {
+      rafRef.current = null;
+      if (!mouseRef.current.active || document.hidden) return;
       const follower = followerRef.current;
-      if (follower && mouseRef.current.active) {
+      if (follower) {
         const target = targetPosRef.current;
         posRef.current.x += (target.x - posRef.current.x) * 0.2;
         posRef.current.y += (target.y - posRef.current.y) * 0.2;
-
         follower.style.transform = `translate3d(${posRef.current.x}px, ${posRef.current.y}px, 0)`;
       }
-
       rafRef.current = requestAnimationFrame(tick);
     };
 
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    const kick = () => {
+      if (rafRef.current === null && mouseRef.current.active && !document.hidden) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
     };
-  }, []);
+
+    kick();
+    window.addEventListener("pointermove", kick, { passive: true });
+    document.addEventListener("visibilitychange", kick);
+    return () => {
+      window.removeEventListener("pointermove", kick);
+      document.removeEventListener("visibilitychange", kick);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    };
+  }, [activeSide]);
 
   const activeProject = activeSide === "right" ? nextProject : prevProject;
   const isRight = activeSide === "right";
@@ -223,14 +250,11 @@ export default function ProjectPortalNav({
           onTouchStart={(e) => handleTouchStart("left", e)}
           onTouchMove={handleTouchMove}
           onTouchEnd={() => handleTouchEnd("left", prevProject)}
-          onTouchCancel={() => {
-            if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-          }}
-          onClick={(e) => {
-            // در ماوس دسکتاپ مستقیماً کلیک کند
-            if (e.pointerType === "mouse" || !("ontouchstart" in window)) {
-              triggerNavigation(prevProject, "left");
-            }
+          onTouchCancel={handleTouchCancel}
+          onClick={() => {
+            // کلیک ساختگی مرورگر بلافاصله بعد از لمس موبایل نباید دوباره ناوبری کند (React MouseEvent فاقد pointerType است)
+            if (performance.now() - lastTouchTimeRef.current < 700) return;
+            triggerNavigation(prevProject, "left");
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -273,14 +297,10 @@ export default function ProjectPortalNav({
           onTouchStart={(e) => handleTouchStart("right", e)}
           onTouchMove={handleTouchMove}
           onTouchEnd={() => handleTouchEnd("right", nextProject)}
-          onTouchCancel={() => {
-            if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-          }}
-          onClick={(e) => {
-            // در ماوس دسکتاپ مستقیماً کلیک کند
-            if (e.pointerType === "mouse" || !("ontouchstart" in window)) {
-              triggerNavigation(nextProject, "right");
-            }
+          onTouchCancel={handleTouchCancel}
+          onClick={() => {
+            if (performance.now() - lastTouchTimeRef.current < 700) return;
+            triggerNavigation(nextProject, "right");
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {

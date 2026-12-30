@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=DotGothic16&family=Inter:wght@400;600&display=swap');
-
 .gt-root {
   --gt-bg: #100f33;
   --gt-panel: #181642;
@@ -374,6 +372,11 @@
   outline-offset: 1px;
 }
 
+.gt-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .gt-editor-overlay {
   position: fixed;
   inset: 0;
@@ -530,9 +533,6 @@
     font-size: 16px;
     gap: 6px;
   }
-  .gt-brand img {
-    height: 32px !important;
-  }
   .gt-brand-sub {
     font-size: 9px;
   }
@@ -603,9 +603,6 @@
     gap: 8px;
     font-size: 12px;
     border-radius: 10px;
-  }
-  .gt-card img {
-    height: 24px !important;
   }
   .gt-card .gt-muted {
     display: none;

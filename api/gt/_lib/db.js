@@ -47,6 +47,9 @@ export function getPool() {
     enableKeepAlive: true,
     keepAliveInitialDelay: 30_000,
     charset: "utf8mb4",
+    // اجبار session time_zone به UTC تا ستون‌های TIMESTAMP، NOW()/UTC_TIMESTAMP() و UNIX_TIMESTAMP()
+    // صرف‌نظر از تنظیمات سرور یا منطقه زمانی محلی یکدیگر را دقیقاً تطبیق دهند.
+    timezone: "Z",
     ssl: useSsl ? { rejectUnauthorized } : undefined,
   });
 

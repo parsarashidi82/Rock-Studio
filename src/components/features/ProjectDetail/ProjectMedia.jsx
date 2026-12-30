@@ -10,7 +10,7 @@ function formatTime(seconds) {
 
 /**
  * کامپوننت نمایش مدیا و پلیر اختصاصی ویدیو در صفحه پروژه (Project Media Showcase).
- * شامل پخش روان ویدیوی ۴K با کنترل‌های اختصاصی (Play/Pause, Seekable Progress Bar, Mute, Fullscreen)،
+ * شامل پخش روان ویدیوی HD با کنترل‌های اختصاصی (Play/Pause, Seekable Progress Bar, Mute, Fullscreen)،
  * یا نمایش موکاپ اسکرول‌پذیر مرورگر و تصاویر باکیفیت.
  * 
  * @param {Object} props
@@ -27,6 +27,24 @@ export default function ProjectMedia({ project }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const controlsTimeoutRef = useRef(null);
+  const [prevVideoSrc, setPrevVideoSrc] = useState(project?.video);
+
+  // بازنشانی وضعیت پخش هنگام تعویض ویدیوی پروژه هم‌زمان با رندر (بدون افکت آبشاری)
+  if (prevVideoSrc !== project?.video) {
+    setPrevVideoSrc(project?.video);
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (controlsTimeoutRef.current) {
+        clearTimeout(controlsTimeoutRef.current);
+        controlsTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -34,15 +52,21 @@ export default function ProjectMedia({ project }) {
 
     const handleTimeUpdate = () => setCurrentTime(video.currentTime);
     const handleLoadedMetadata = () => setDuration(video.duration);
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
     const handleEnded = () => setIsPlaying(false);
 
     video.addEventListener("timeupdate", handleTimeUpdate);
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
+    video.addEventListener("play", handlePlay);
+    video.addEventListener("pause", handlePause);
     video.addEventListener("ended", handleEnded);
 
     return () => {
       video.removeEventListener("timeupdate", handleTimeUpdate);
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
+      video.removeEventListener("play", handlePlay);
+      video.removeEventListener("pause", handlePause);
       video.removeEventListener("ended", handleEnded);
     };
   }, [project?.video]);
@@ -51,11 +75,12 @@ export default function ProjectMedia({ project }) {
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
-      video.play();
-      setIsPlaying(true);
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => setIsPlaying(false));
+      }
     } else {
       video.pause();
-      setIsPlaying(false);
     }
   };
 
@@ -116,6 +141,31 @@ export default function ProjectMedia({ project }) {
     }, 2800);
   };
 
+  const handleSeekKeyDown = (e) => {
+    const video = videoRef.current;
+    if (!video || !duration) return;
+    let delta;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") delta = 5;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") delta = -5;
+    else if (e.key === "Home") {
+      e.preventDefault();
+      video.currentTime = 0;
+      setCurrentTime(0);
+      return;
+    } else if (e.key === "End") {
+      e.preventDefault();
+      video.currentTime = duration;
+      setCurrentTime(duration);
+      return;
+    } else {
+      return;
+    }
+    e.preventDefault();
+    const next = Math.max(0, Math.min(duration, video.currentTime + delta));
+    video.currentTime = next;
+    setCurrentTime(next);
+  };
+
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   return (
@@ -161,7 +211,15 @@ export default function ProjectMedia({ project }) {
             <div
               ref={progressContainerRef}
               onClick={handleSeek}
-              className="group/seek relative h-2 w-full cursor-pointer rounded-full bg-white/20 transition-all hover:h-2.5"
+              onKeyDown={handleSeekKeyDown}
+              role="slider"
+              tabIndex={0}
+              aria-label="Seek video"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration) || 0}
+              aria-valuenow={Math.round(currentTime) || 0}
+              aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+              className="group/seek relative h-2 w-full cursor-pointer rounded-full bg-white/20 transition-all hover:h-2.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#67E8F9]"
             >
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#67E8F9] to-cyan-400"

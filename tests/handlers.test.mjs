@@ -4,10 +4,10 @@ import { parsePlanetId } from "../api/gt/_lib/validation.js";
 import { signSessionToken } from "../api/gt/_lib/auth.js";
 import { resetRateLimits } from "../api/gt/_lib/rateLimit.js";
 import treesHandler from "../api/gt/trees.js";
-import meHandler from "../api/gt/auth/me.js";
-import logoutHandler from "../api/gt/auth/logout.js";
-import loginHandler from "../api/gt/auth/login.js";
-import registerHandler from "../api/gt/auth/register.js";
+import meHandler from "../api/gt/_lib/authHandlers/me.js";
+import logoutHandler from "../api/gt/_lib/authHandlers/logout.js";
+import loginHandler from "../api/gt/_lib/authHandlers/login.js";
+import registerHandler from "../api/gt/_lib/authHandlers/register.js";
 import interactHandler from "../api/gt/trees/[id]/interact.js";
 import campaignHandler from "../api/gt/campaign.js";
 
@@ -145,6 +145,39 @@ test("login and register reject wrong methods and return friendly 503 when not c
   await registerHandler(r2.req, r2.res);
   assert.equal(r2.res.statusCode, 503);
   assert.ok(!/MYSQL|JWT_SECRET/i.test(r2.res.body.error));
+});
+
+test("GT auth POST handlers enforce Origin / Sec-Fetch-Site CSRF guard", async () => {
+  for (const [name, fn, body] of [
+    ["login", loginHandler, { identifier: "ali", password: "secret123" }],
+    ["register", registerHandler, { username: "ali", email: "ali@example.com", password: "secret123", verificationCode: "123456" }],
+    ["logout", logoutHandler, {}],
+    ["trees POST", treesHandler, { planetId: 1, pixels: [] }],
+    ["interact POST", interactHandler, { action: "like" }],
+  ]) {
+    for (const badHeaders of [
+      { origin: "https://evil.example" },
+      { "sec-fetch-site": "cross-site" },
+      { origin: "not-a-url" },
+    ]) {
+      const { req, res } = mockReqRes({ method: "POST", body, headers: badHeaders, ip: "192.0.2.99" });
+      const out = fn(req, res);
+      if (out && typeof out.then === "function") await out;
+      assert.equal(res.statusCode, 403, `${name} must reject cross-origin request`);
+      assert.equal(res.headers["set-cookie"], undefined, `${name} must not set cookies on rejected origin`);
+    }
+
+    // همچنین هاست هم‌خانواده و localhost پذیرفته می‌شوند (لاگین/ثبت‌نام بدون کانفیگ به ۵۰۳ می‌رسند نه ۴۰۳)
+    for (const goodHeaders of [
+      { origin: "https://rock-studio-mu.vercel.app", host: "rock-studio-mu.vercel.app" },
+      { origin: "http://localhost:5173", host: "localhost:5173" },
+    ]) {
+      const { req, res } = mockReqRes({ method: "POST", body, headers: goodHeaders, ip: "192.0.2.98" });
+      const out = fn(req, res);
+      if (out && typeof out.then === "function") await out;
+      assert.notEqual(res.statusCode, 403, `${name} must allow same-origin request`);
+    }
+  }
 });
 
 test("register returns 400 for invalid input and login returns 400 for empty credentials before DB access", async () => {

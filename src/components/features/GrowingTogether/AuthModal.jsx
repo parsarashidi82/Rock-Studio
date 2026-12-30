@@ -1,10 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchJson } from "../../../lib/fetchJson";
+import { toEnglishDigits } from "../../../lib/digits";
 import { useModalA11y } from "./useModalA11y";
+
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "X-Requested-With": "XMLHttpRequest",
+};
 
 /**
  * پنجره ثبت‌نام و ورود واقعی متصل به APIهای MySQL سرورلس.
- * شامل مدیریت فوکوس، بستن با Escape، خصوصیات autoComplete استاندارد و جلوگیری از بستن در حین درخواست.
+ * ثبت‌نام دومرحله‌ای یکپارچه است: دکمه اصلی ابتدا کد تأیید می‌فرستد و سپس حساب را می‌سازد.
+ * شامل مدیریت فوکوس، بستن با Escape، کول‌داون ارسال مجدد کد، نرمال‌سازی ارقام فارسی و Honeypot ضداسپم.
  */
 export default function AuthModal({ onSuccess, onClose }) {
   const [mode, setMode] = useState("login");
@@ -12,35 +19,88 @@ export default function AuthModal({ onSuccess, onClose }) {
   const [email, setEmail] = useState("");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [website, setWebsite] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [verificationCode, setVerificationCode] = useState("");
   const [notice, setNotice] = useState("");
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   const dialogRef = useModalA11y(() => {
     if (!loading) onClose();
   });
 
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return undefined;
+    const timer = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= cooldownUntil) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
+
+  const cooldownRemaining =
+    mode === "register" ? Math.max(0, Math.ceil((cooldownUntil - now) / 1000)) : 0;
+
+  const startCooldown = (seconds) => {
+    setNow(Date.now());
+    setCooldownUntil(Date.now() + Math.max(1, seconds) * 1000);
+  };
+
+  const requestCode = async () => {
+    if (loading || cooldownRemaining > 0) return;
+    setError("");
+    setNotice("");
+    setLoading(true);
+    try {
+      await fetchJson("/api/gt/auth/request-code", {
+        method: "POST",
+        headers: JSON_HEADERS,
+        credentials: "same-origin",
+        body: JSON.stringify({ email: email.trim(), website }),
+      });
+      setCodeSent(true);
+      setVerificationCode("");
+      setNotice("We sent a 6-digit code to " + email.trim() + ". It expires in 10 minutes.");
+      startCooldown(60);
+    } catch (err) {
+      setError(err.message || "Could not send the verification code.");
+      if (err.status === 429) startCooldown(err.retryAfter || 60);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (loading) return;
+    if (mode === "register" && !codeSent) {
+      await requestCode();
+      return;
+    }
+
     setError("");
     setLoading(true);
     try {
       const endpoint =
         mode === "register" ? "/api/gt/auth/register" : "/api/gt/auth/login";
-      const payload =
+      const body =
         mode === "register"
-          ? { username: username.trim(), email: email.trim(), password }
+          ? {
+              username: username.trim(),
+              email: email.trim(),
+              password,
+              verificationCode: toEnglishDigits(verificationCode).trim(),
+            }
           : { identifier: identifier.trim(), password };
 
-      const body = mode === "register"
-        ? { ...payload, verificationCode: verificationCode.trim() }
-        : payload;
       const data = await fetchJson(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
+        credentials: "same-origin",
         body: JSON.stringify(body),
       });
       if (!data.user) {
@@ -53,25 +113,13 @@ export default function AuthModal({ onSuccess, onClose }) {
     }
   };
 
-  const requestCode = async (e) => {
-    e.preventDefault();
-    if (loading) return;
+  const switchMode = () => {
+    setMode((m) => (m === "login" ? "register" : "login"));
     setError("");
     setNotice("");
-    setLoading(true);
-    try {
-      await fetchJson("/api/gt/auth/request-code", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      setCodeSent(true);
-      setNotice("We sent a 6-digit code to " + email.trim() + ". It expires in 10 minutes.");
-    } catch (err) {
-      setError(err.message || "Could not send the verification code.");
-    } finally {
-      setLoading(false);
-    }
+    setCodeSent(false);
+    setVerificationCode("");
+    setCooldownUntil(0);
   };
 
   return (
@@ -91,7 +139,24 @@ export default function AuthModal({ onSuccess, onClose }) {
             : "Sign in to plant or edit your tree in the shared galaxy."}
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: "grid", gap: 10 }}>
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: 10, position: "relative" }}>
+          <input
+            type="text"
+            name="website"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: "-9999px",
+              width: 1,
+              height: 1,
+              opacity: 0,
+            }}
+          />
+
           {mode === "register" ? (
             <>
               <div>
@@ -107,6 +172,7 @@ export default function AuthModal({ onSuccess, onClose }) {
                   autoCapitalize="none"
                   spellCheck={false}
                   required
+                  disabled={loading}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />
@@ -128,12 +194,17 @@ export default function AuthModal({ onSuccess, onClose }) {
                   autoCapitalize="none"
                   spellCheck={false}
                   required
+                  disabled={loading}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setCodeSent(false);
+                    setVerificationCode("");
+                    setNotice("");
+                    setError("");
+                    setCooldownUntil(0);
+                  }}
                 />
-                <button type="button" className="gt-btn" disabled={loading} onClick={requestCode} style={{ marginTop: 8, alignSelf: "flex-start" }}>
-                  {codeSent ? "Resend code" : "Send verification code"}
-                </button>
                 {codeSent && (
                   <div style={{ marginTop: 10 }}>
                     <label htmlFor="gt-reg-code" className="sr-only">Verification code</label>
@@ -144,8 +215,13 @@ export default function AuthModal({ onSuccess, onClose }) {
                       maxLength={6}
                       inputMode="numeric"
                       autoComplete="one-time-code"
+                      disabled={loading}
                       value={verificationCode}
-                      onChange={(e) => setVerificationCode(e.target.value.replace(/[^0-9]/g, ""))}
+                      onChange={(e) =>
+                        setVerificationCode(
+                          toEnglishDigits(e.target.value).replace(/[^0-9]/g, "").slice(0, 6)
+                        )
+                      }
                       required
                     />
                   </div>
@@ -166,6 +242,7 @@ export default function AuthModal({ onSuccess, onClose }) {
                 autoCapitalize="none"
                 spellCheck={false}
                 required
+                disabled={loading}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
               />
@@ -185,6 +262,7 @@ export default function AuthModal({ onSuccess, onClose }) {
               maxLength={72}
               autoComplete={mode === "register" ? "new-password" : "current-password"}
               required
+              disabled={loading}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -205,14 +283,32 @@ export default function AuthModal({ onSuccess, onClose }) {
           <button
             type="submit"
             className="gt-btn gt-btn-primary"
-            disabled={loading}
+            disabled={
+              loading ||
+              (mode === "register" && !codeSent && cooldownRemaining > 0)
+            }
           >
             {loading
               ? "Please wait…"
               : mode === "register"
-              ? "Sign up & claim island"
+              ? codeSent
+                ? "Sign up & claim island"
+                : cooldownRemaining > 0
+                ? `Resend in ${cooldownRemaining}s`
+                : "Send verification code"
               : "Sign in"}
           </button>
+
+          {mode === "register" && codeSent && (
+            <button
+              type="button"
+              className="gt-btn"
+              disabled={loading || cooldownRemaining > 0}
+              onClick={requestCode}
+            >
+              {cooldownRemaining > 0 ? `Resend in ${cooldownRemaining}s` : "Resend code"}
+            </button>
+          )}
         </form>
 
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -220,13 +316,7 @@ export default function AuthModal({ onSuccess, onClose }) {
             type="button"
             className="gt-btn"
             disabled={loading}
-            onClick={() => {
-              setMode((m) => (m === "login" ? "register" : "login"));
-              setError("");
-              setNotice("");
-              setCodeSent(false);
-              setVerificationCode("");
-            }}
+            onClick={switchMode}
           >
             {mode === "login" ? "Need an account?" : "Already have one?"}
           </button>

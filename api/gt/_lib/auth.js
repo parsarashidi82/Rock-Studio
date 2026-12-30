@@ -104,6 +104,46 @@ export function getAuthUser(req) {
   }
 }
 
+function firstHeaderValue(value) {
+  if (Array.isArray(value)) return String(value[0] || "").trim();
+  return String(value || "").split(",")[0].trim();
+}
+
+function isLocalHostname(hostname) {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+}
+
+/**
+ * محافظت Origin/CSRF برای درخواست‌های POST کمپین (login, register, request-code, logout).
+ * کوکی نشست gt_session دارای SameSite=Lax است و کلاینت ما JSON می‌فرستد (درخواست فرم ساده cross-site
+ * نمی‌تواند Content-Type: application/json بفرستد بدون اینکه CORS مرورگر پیش از ارسال بلاکش کند).
+ * با این حال:
+ * - Sec-Fetch-Site: cross-site همیشه رد می‌شود.
+ * - اگر Origin ارسال شده باشد باید هاست آن با هاست درخواست (یا دامنه اصلی سایت / localhost) مطابقت داشته باشد.
+ * - در نبود Origin (مثل curl یا تست‌های واحد) درخواست پذیرفته می‌شود.
+ */
+export function isGtSameOriginRequest(req) {
+  const headers = req?.headers || {};
+  const secFetchSite = String(headers["sec-fetch-site"] || "").toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const origin = firstHeaderValue(headers.origin);
+  if (!origin) return true;
+
+  const host = firstHeaderValue(headers["x-forwarded-host"] || headers.host);
+  let originUrl;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") return false;
+  if (host && originUrl.host === host) return true;
+  if (originUrl.host === "rock-studio-mu.vercel.app") return true;
+  if (isLocalHostname(originUrl.hostname) && (!host || isLocalHostname(host.split(":")[0]))) return true;
+  return false;
+}
+
 export function sanitizeUsername(raw) {
   return String(raw || "")
     // eslint-disable-next-line no-control-regex -- حذف عمدی کاراکترهای کنترلی برای امنیت ورودی

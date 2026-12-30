@@ -40,6 +40,10 @@ export async function fetchJson(url, options = {}) {
         : fallback;
     const err = new Error(message);
     err.status = res.status;
+    const headerRetry = Number(res.headers.get("retry-after"));
+    const bodyRetry = Number(data && data.retryAfter);
+    if (Number.isFinite(headerRetry) && headerRetry > 0) err.retryAfter = headerRetry;
+    else if (Number.isFinite(bodyRetry) && bodyRetry > 0) err.retryAfter = bodyRetry;
     throw err;
   }
 
