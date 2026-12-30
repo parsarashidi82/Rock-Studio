@@ -143,6 +143,18 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
     assert.notDeepEqual(rokPos, { x: 540, y: 60 });
   }
 
+  // 5) Balanced growth: proposals are sampled around the world center, not around
+  //    a random existing island, so new islands spread into every direction
+  //    (right/up included) instead of clustering over the already-crowded side.
+  //    With Math.random=0 the first candidate is angle 0, radius 1150+0 -> (1150,60):
+  //    to the RIGHT of Rok and outside its footprint, even when the only existing
+  //    island sits far to the left.
+  {
+    const leftConn = { async query() { return [[{ id: 99, pos_x: -3000, pos_y: 60 }]]; } };
+    const rightPos = await findIslandPosition(leftConn, 1);
+    assert.deepEqual(rightPos, { x: 1150, y: 60 });
+  }
+
   const pos2 = await findIslandPosition(denseConn, 1);
   for (const r of dense) {
     const overlap = !(Math.abs(pos2.x - r.pos_x) > ISLAND_MIN_GAP_X || Math.abs(pos2.y - r.pos_y) > ISLAND_MIN_GAP_Y);

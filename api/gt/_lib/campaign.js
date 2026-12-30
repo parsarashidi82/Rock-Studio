@@ -127,13 +127,18 @@ export async function findIslandPosition(conn, planetId = 1) {
 
   if (!rows.length) return { x: 0, y: 60 };
 
+  // Balanced growth around the world center (0,60) instead of around a random
+  // existing island: the old base = random row approach clustered new islands
+  // wherever islands already were, leaving whole quadrants empty forever.
+  // Radius grows with the island count so the world expands as it fills.
+
   // ۱) تلاش تصادفی نزدیک جزیره‌های موجود با شعاع افزایشی
-  for (let i = 0; i < 100; i++) {
+  const count = rows.length;
+  for (let i = 0; i < 200; i++) {
     const angle = Math.random() * Math.PI * 2;
-    const dist = 540 + Math.random() * (180 + i * 22);
-    const base = rows[Math.floor(Math.random() * rows.length)];
-    const x = Math.round(Number(base.pos_x) + Math.cos(angle) * dist);
-    const y = Math.round(Number(base.pos_y) + Math.sin(angle) * dist);
+    const radius = 1150 + Math.random() * (700 + count * 260 + i * 18);
+    const x = Math.round(Math.cos(angle) * radius);
+    const y = Math.round(60 + Math.sin(angle) * radius * 0.72);
     if (isPositionClear(x, y, rows)) return { x, y };
   }
 
