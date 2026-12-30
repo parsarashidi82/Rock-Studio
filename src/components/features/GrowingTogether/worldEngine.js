@@ -41,6 +41,12 @@ const ROK_ART = (() => {
   return art;
 })();
 
+// Rok island identity + code-baked art, shared with the inspector modal so both draw the same picture.
+export function isRokIslandData(tree, island) {
+  return Boolean(tree && island && tree.ownerId === 2 && island.islandId === ROK_ISLAND_ID);
+}
+export function rokArtArray() { return ROK_ART; }
+export function rokArtSize() { return ROK_N; }
 export function drawPixelSprite(ctx, art, x, y, pixelSize) {
   if (!Array.isArray(art) || !art.length || !(pixelSize > 0)) return;
   const n = Math.round(Math.sqrt(art.length));

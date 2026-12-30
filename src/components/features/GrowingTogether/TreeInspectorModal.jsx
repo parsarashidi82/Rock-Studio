@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { drawPixelSprite } from "./worldEngine";
+import { drawPixelSprite, isRokIslandData, rokArtArray } from "./worldEngine";
 import { useModalA11y } from "./useModalA11y";
 
 /**
@@ -24,16 +24,21 @@ export default function TreeInspectorModal({
       ? Math.min(2, Math.max(1, window.devicePixelRatio || 1))
       : 1;
 
+  const isRok = isRokIslandData(tree, island);
+  // Rok island art lives in code (rokArt.js), not in the DB row, so draw that picture here.
+  const displayArt = isRok ? rokArtArray() : tree?.art;
+  const displayMsg = isRok ? "Where ideas grow and creativity takes root." : tree?.msg;
+
   useEffect(() => {
     const k = canvasRef.current;
-    if (!k || !Array.isArray(tree?.art)) return;
+    if (!k || !Array.isArray(displayArt) || !displayArt.length) return;
     const g = k.getContext("2d");
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, 192, 192);
     g.imageSmoothingEnabled = false;
-    const n = Math.max(1, Math.round(Math.sqrt(tree.art.length)));
-    drawPixelSprite(g, tree.art, 0, 0, 192 / n);
-  }, [tree, dpr]);
+    const n = Math.max(1, Math.round(Math.sqrt(displayArt.length)));
+    drawPixelSprite(g, displayArt, 0, 0, 192 / n);
+  }, [displayArt, dpr]);
 
   if (!tree) return null;
 
@@ -55,7 +60,7 @@ export default function TreeInspectorModal({
         aria-labelledby="gt-inspector-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="gt-inspector-title">{tree.owner}’s tree</h2>
+        <h2 id="gt-inspector-title">{isRok ? "Rok's Island" : tree.owner + "’s tree"}</h2>
         <canvas
           ref={canvasRef}
           width={Math.round(192 * dpr)}
@@ -63,9 +68,11 @@ export default function TreeInspectorModal({
           style={{ width: 192, height: 192, margin: "0 auto" }}
         />
         <div className="gt-muted" style={{ fontSize: 13 }}>
-          Planted on {plantedLabel} in {island?.name || "Planet 1"}
+          {isRok
+            ? "Rooted on " + plantedLabel + " · ROK Island"
+            : "Planted on " + plantedLabel + " in " + (island?.name || "Planet 1")}
         </div>
-        <div>“{tree.msg}”</div>
+        <div>“{displayMsg}”</div>
         <div className="gt-muted" style={{ fontSize: 13 }}>
           {tree.views ?? 0} views
         </div>
@@ -80,7 +87,7 @@ export default function TreeInspectorModal({
           >
             {tree.liked ? "♥" : "♡"} {tree.likes ?? 0}
           </button>
-          {isOwner && (
+          {isOwner && !isRok && (
             <button
               type="button"
               className="gt-btn gt-btn-primary"
