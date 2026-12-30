@@ -93,12 +93,26 @@ export async function recalculateCampaign(conn, { persist = false } = {}) {
 export const ISLAND_MIN_GAP_X = 520;
 export const ISLAND_MIN_GAP_Y = 600;
 
+// Rok's island is much larger than a normal island: 178px art at 6x = 1068 world units
+// wide/tall, drawn upward from its anchor (0,60) with its label below. A new island
+// must clear that whole footprint plus the normal gap, otherwise a new user's island
+// can be placed underneath (inside) Rok's island. Normal islands keep the 520x600 gap.
+export const ROK_ISLAND_ID = 2;
+export const ROK_ISLAND_X = 0;
+export const ROK_ISLAND_Y = 60;
+export const ROK_MIN_GAP_X = 1068;
+export const ROK_MIN_GAP_Y = 1240;
+
 function isPositionClear(x, y, rows) {
-  return rows.every(
-    (r) =>
-      Math.abs(x - Number(r.pos_x)) > ISLAND_MIN_GAP_X ||
-      Math.abs(y - Number(r.pos_y)) > ISLAND_MIN_GAP_Y
-  );
+  for (const r of rows) {
+    const isRok = Number(r.id) === ROK_ISLAND_ID;
+    const gapX = isRok ? ROK_MIN_GAP_X : ISLAND_MIN_GAP_X;
+    const gapY = isRok ? ROK_MIN_GAP_Y : ISLAND_MIN_GAP_Y;
+    const rx = isRok ? ROK_ISLAND_X : Number(r.pos_x);
+    const ry = isRok ? ROK_ISLAND_Y : Number(r.pos_y);
+    if (Math.abs(x - rx) <= gapX && Math.abs(y - ry) <= gapY) return false;
+  }
+  return true;
 }
 
 /**
@@ -107,7 +121,7 @@ function isPositionClear(x, y, rows) {
  */
 export async function findIslandPosition(conn, planetId = 1) {
   const [rows] = await conn.query(
-    "SELECT pos_x, pos_y FROM islands WHERE planet_id = ?",
+    "SELECT id, pos_x, pos_y FROM islands WHERE planet_id = ?",
     [planetId]
   );
 

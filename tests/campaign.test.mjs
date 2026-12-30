@@ -6,6 +6,8 @@ import {
   findIslandPosition,
   ISLAND_MIN_GAP_X,
   ISLAND_MIN_GAP_Y,
+  ROK_MIN_GAP_X,
+  ROK_MIN_GAP_Y,
 } from "../api/gt/_lib/campaign.js";
 
 const SCHEMA_STAGES = [
@@ -129,6 +131,18 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
     }
   }
   const denseConn = { async query() { return [dense]; } };
+  // 4) Rok island footprint is far larger than a normal island, so a new island must
+  //    clear Rok's whole 1068-wide art plus margin - not just the normal 520x600 gap.
+  //    With Math.random=0 the random path proposes (540,60) relative to the base row;
+  //    against a Rok-only world that point is only 540 away and must be rejected.
+  for (const r of [{ pos_x: 0, pos_y: 60 }, { pos_x: 540, pos_y: 60 }]) {
+    const rokConn = { async query() { return [[{ id: 2, pos_x: r.pos_x, pos_y: r.pos_y }]]; } };
+    const rokPos = await findIslandPosition(rokConn, 1);
+    const overlapRok = !(Math.abs(rokPos.x - 0) > ROK_MIN_GAP_X || Math.abs(rokPos.y - 60) > ROK_MIN_GAP_Y);
+    assert.equal(overlapRok, false, `position (${rokPos.x},${rokPos.y}) must clear Rok footprint`);
+    assert.notDeepEqual(rokPos, { x: 540, y: 60 });
+  }
+
   const pos2 = await findIslandPosition(denseConn, 1);
   for (const r of dense) {
     const overlap = !(Math.abs(pos2.x - r.pos_x) > ISLAND_MIN_GAP_X || Math.abs(pos2.y - r.pos_y) > ISLAND_MIN_GAP_Y);
