@@ -549,7 +549,10 @@ export function createWorldEngine(canvas, callbacks = {}) {
   };
 
   fit();
-  goal.z = cam.z = homeZoom();
+  // Start centered above Rok's anchor so the whole island (art extends upward) is in frame below the top bar.
+  cam.x = 0; cam.y = -360;
+  goal = { ...cam, z: homeZoom() };
+  cam.z = goal.z;
 
   window.addEventListener("resize", onResize);
   canvas.addEventListener("pointerdown", onPointerDown);
@@ -578,7 +581,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
       if (isl) {
         return focusIslandView(isl);
       }
-      zoomTo(0, 0, homeZoom());
+      zoomTo(0, -360, homeZoom());
       return false;
     },
     focusIsland(isl) {
