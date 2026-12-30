@@ -2023,5 +2023,5 @@ test("admin router exposes media route inside the single admin function (serverl
     }
     return n;
   }
-  assert.equal(countFunctions(apiDir), 11);
+  assert.equal(countFunctions(apiDir), 12);
 });

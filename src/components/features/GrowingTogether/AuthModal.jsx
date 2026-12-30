@@ -14,6 +14,9 @@ export default function AuthModal({ onSuccess, onClose }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [notice, setNotice] = useState("");
 
   const dialogRef = useModalA11y(() => {
     if (!loading) onClose();
@@ -32,10 +35,13 @@ export default function AuthModal({ onSuccess, onClose }) {
           ? { username: username.trim(), email: email.trim(), password }
           : { identifier: identifier.trim(), password };
 
+      const body = mode === "register"
+        ? { ...payload, verificationCode: verificationCode.trim() }
+        : payload;
       const data = await fetchJson(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       });
       if (!data.user) {
         throw new Error("Unexpected server response. Please try again.");
@@ -43,6 +49,27 @@ export default function AuthModal({ onSuccess, onClose }) {
       onSuccess(data.user);
     } catch (err) {
       setError(err.message || "Something went wrong.");
+      setLoading(false);
+    }
+  };
+
+  const requestCode = async (e) => {
+    e.preventDefault();
+    if (loading) return;
+    setError("");
+    setNotice("");
+    setLoading(true);
+    try {
+      await fetchJson("/api/gt/auth/request-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setCodeSent(true);
+      setNotice("We sent a 6-digit code to " + email.trim() + ". It expires in 10 minutes.");
+    } catch (err) {
+      setError(err.message || "Could not send the verification code.");
+    } finally {
       setLoading(false);
     }
   };
@@ -104,6 +131,25 @@ export default function AuthModal({ onSuccess, onClose }) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
+                <button type="button" className="gt-btn" disabled={loading} onClick={requestCode} style={{ marginTop: 8, alignSelf: "flex-start" }}>
+                  {codeSent ? "Resend code" : "Send verification code"}
+                </button>
+                {codeSent && (
+                  <div style={{ marginTop: 10 }}>
+                    <label htmlFor="gt-reg-code" className="sr-only">Verification code</label>
+                    <input
+                      id="gt-reg-code"
+                      className="gt-input"
+                      placeholder="6-digit code from your email"
+                      maxLength={6}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value.replace(/[^0-9]/g, ""))}
+                      required
+                    />
+                  </div>
+                )}
               </div>
             </>
           ) : (
@@ -144,6 +190,12 @@ export default function AuthModal({ onSuccess, onClose }) {
             />
           </div>
 
+          {notice && (
+            <div className="gt-muted" role="status" style={{ fontSize: 13 }}>
+              {notice}
+            </div>
+          )}
+
           {error && (
             <div className="gt-err" role="alert">
               {error}
@@ -171,6 +223,9 @@ export default function AuthModal({ onSuccess, onClose }) {
             onClick={() => {
               setMode((m) => (m === "login" ? "register" : "login"));
               setError("");
+              setNotice("");
+              setCodeSent(false);
+              setVerificationCode("");
             }}
           >
             {mode === "login" ? "Need an account?" : "Already have one?"}
