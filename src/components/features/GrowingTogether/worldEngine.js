@@ -1,6 +1,7 @@
 import { PAL } from "./assets";
 import { ROK_PALETTE, ROK_PACKED } from "./rokArt";
 import { CLOUD_LAYOUT, MINE_ISLAND, spriteCanvas } from "./sprites";
+import { MINOR_ISLAND_SPRITES } from "./minorIslands";
 
 function rnd(s) {
   s = ((Math.imul(s + 1, 2654435761) >>> 0) % 2147483646) + 1;
@@ -83,6 +84,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const mineCanvas = spriteCanvas(MINE_ISLAND);
+  const minorIslands = MINOR_ISLAND_SPRITES.map((s) => ({ canvas: spriteCanvas(s), w: s.w, h: s.h }));
   const clouds = CLOUD_LAYOUT.map(([sprite, x, y, w, h]) => ({
     canvas: spriteCanvas(sprite),
     x,
@@ -210,6 +212,36 @@ export function createWorldEngine(canvas, callbacks = {}) {
     goal.z = Math.min(4, Math.max(0.15, goal.z * factor));
   }
 
+  // Small decorative background islands: same seeded-hash grid pattern as the procedural
+  // clouds, but much sparser (bigger cells + low spawn chance) so space stays uncrowded.
+  // The center play area is kept clear (same guard as clouds, slightly wider).
+  function drawMinorIslands() {
+    if (!minorIslands.length) return;
+    const MW = 1500;
+    const MH = 1100;
+    const [x0, y0] = wld(0, 0);
+    const [x1, y1] = wld(width, height);
+    for (let j = Math.floor(y0 / MH) - 1; j <= Math.ceil(y1 / MH); j++) {
+      for (let i = Math.floor(x0 / MW) - 1; i <= Math.ceil(x1 / MW); i++) {
+        const x = i * MW;
+        const y = j * MH;
+        if (Math.abs(x) <= 1100 && Math.abs(y) <= 700) continue;
+        const r = rnd((((i * 15485863) ^ (j * 32452843)) >>> 0) % 2147483000 + 1);
+        r();
+        if (r() >= 0.22) continue;
+        const o = minorIslands[(r() * minorIslands.length) | 0];
+        const scale = 2.2 + r() * 1.1;
+        const wx = x + (r() - 0.5) * 700;
+        const wy = y + (r() - 0.5) * 520;
+        if (Math.abs(wx) <= 1050 && Math.abs(wy) <= 650) continue;
+        const [a, b] = scr(wx, wy);
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(o.canvas, a - (o.w * scale * cam.z) / 2, b - (o.h * scale * cam.z) / 2, o.w * scale * cam.z, o.h * scale * cam.z);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
   function drawProceduralClouds() {
     const [x0, y0] = wld(0, 0);
     const [x1, y1] = wld(width, height);
@@ -265,6 +297,7 @@ export function createWorldEngine(canvas, callbacks = {}) {
     ctx.globalAlpha = 1;
 
     drawProceduralClouds();
+    drawMinorIslands();
 
     clouds.forEach((o) => {
       const [x, y] = scr(o.x, o.y);
