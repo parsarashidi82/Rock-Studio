@@ -90,8 +90,8 @@ export async function recalculateCampaign(conn, { persist = false } = {}) {
   return progress;
 }
 
-export const ISLAND_MIN_GAP_X = 520;
-export const ISLAND_MIN_GAP_Y = 600;
+export const ISLAND_MIN_GAP_X = 620;
+export const ISLAND_MIN_GAP_Y = 700;
 
 // Rok's island is much larger than a normal island: 178px art at 6x = 1068 world units
 // wide/tall, drawn upward from its anchor (0,60) with its label below. A new island
@@ -100,8 +100,8 @@ export const ISLAND_MIN_GAP_Y = 600;
 export const ROK_ISLAND_ID = 2;
 export const ROK_ISLAND_X = 0;
 export const ROK_ISLAND_Y = 60;
-export const ROK_MIN_GAP_X = 1068;
-export const ROK_MIN_GAP_Y = 1240;
+export const ROK_MIN_GAP_X = 1180;
+export const ROK_MIN_GAP_Y = 1360;
 
 function isPositionClear(x, y, rows) {
   for (const r of rows) {
@@ -136,15 +136,15 @@ export async function findIslandPosition(conn, planetId = 1) {
   const count = rows.length;
   for (let i = 0; i < 200; i++) {
     const angle = Math.random() * Math.PI * 2;
-    const radius = 1150 + Math.random() * (700 + count * 260 + i * 18);
+    const radius = 1150 + Math.random() * (700 + Math.sqrt(count) * 560 + i * 18);
     const x = Math.round(Math.cos(angle) * radius);
     const y = Math.round(60 + Math.sin(angle) * radius * 0.72);
     if (isPositionClear(x, y, rows)) return { x, y };
   }
 
   // ۲) فالبک حلقه‌ای قطعی با فاصله تضمین‌شده (بدون خطای rows.length * 420 که هم‌پوشانی ایجاد می‌کرد)
-  const stepX = 600;
-  const stepY = 680;
+  const stepX = 700;
+  const stepY = 800;
   for (let ring = 1; ring <= 500; ring++) {
     for (let gx = -ring; gx <= ring; gx++) {
       for (let gy = -ring; gy <= ring; gy++) {
