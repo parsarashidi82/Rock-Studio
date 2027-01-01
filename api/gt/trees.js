@@ -96,13 +96,15 @@ export default async function handler(req, res) {
       }));
 
       // فقط پاسخ ناشناس کش عمومی شود؛ پاسخ شخصی کاربر هرگز در CDN مشترک کش نشود
-      res.setHeader(
-        "Cache-Control",
-        user
-          ? "private, no-store"
-          : "public, s-maxage=5, stale-while-revalidate=15"
-      );
-      res.setHeader("Vary", "Cookie");
+      if (user) {
+        // liked_by_me is user-specific: never expose authenticated payloads to shared caches.
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("Vary", "Cookie");
+      } else {
+        // Anonymous payload contains no user-specific fields and is safe to share-cache.
+        // Do not emit Vary: Cookie here; it prevents the intended CDN cache reuse.
+        res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=30");
+      }
       return res.status(200).json({ planetId, islands: items });
     } catch (err) {
       console.error("GET trees error:", err);

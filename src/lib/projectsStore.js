@@ -41,6 +41,9 @@ const cachedInitial = readSessionCache();
 let snapshot = cachedInitial
   ? { projects: cachedInitial, source: "live", status: "ready" }
   : { projects: staticProjects, source: "static", status: "idle" };
+// A valid session cache is already fresh for the configured TTL; do not immediately
+// download the same project list again when the app shell mounts.
+let lastSuccessfulAt = cachedInitial ? Date.now() : 0;
 
 function emit(next) {
   snapshot = next;
@@ -62,6 +65,7 @@ export function getProjectsSnapshot() {
  */
 export function invalidateProjectsCache() {
   lastAttemptAt = 0;
+  lastSuccessfulAt = 0;
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.removeItem(STORAGE_KEY);
@@ -74,6 +78,9 @@ export function invalidateProjectsCache() {
 export function ensureProjectsLoaded({ force = false } = {}) {
   if (inflight) return inflight;
   const now = Date.now();
+  if (!force && lastSuccessfulAt && now - lastSuccessfulAt < STORAGE_TTL_MS) {
+    return Promise.resolve(snapshot.projects);
+  }
   if (!force && lastAttemptAt && now - lastAttemptAt < MIN_REFETCH_INTERVAL_MS) {
     return Promise.resolve(snapshot.projects);
   }
@@ -105,6 +112,7 @@ export function ensureProjectsLoaded({ force = false } = {}) {
 
       const resolved = resolveBuiltinProjects(data.projects, staticProjects);
       emit({ projects: resolved, source: "live", status: "ready" });
+      lastSuccessfulAt = Date.now();
       writeSessionCache(data.projects);
       preloadProjectImages(resolved);
       return resolved;

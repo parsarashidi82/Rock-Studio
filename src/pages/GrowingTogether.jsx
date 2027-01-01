@@ -285,40 +285,65 @@ export default function GrowingTogether() {
     return () => clearTimeout(release);
   }, [islands, user]);
 
-  // دریافت نشست و کمپین فقط یک بار در ابتدا + Polling دوره‌ای بدون وابستگی به planetId
+  // دریافت اولیه نشست/کمپین؛ پس از آن فقط هر ۶۰ ثانیه و وقتی صفحه واقعاً فعال است.
+  // از setTimeout زنجیره‌ای استفاده می‌کنیم تا درخواست‌های کند روی هم انباشته نشوند.
   useEffect(() => {
+    let disposed = false;
+    let timer = null;
+    let campaignInFlight = false;
+
+    const refreshCampaign = async () => {
+      if (disposed) return;
+      if (document.visibilityState === "visible" && !modalOpenRef.current && !campaignInFlight) {
+        campaignInFlight = true;
+        try {
+          await loadCampaign();
+        } finally {
+          campaignInFlight = false;
+        }
+      }
+      if (!disposed) timer = setTimeout(refreshCampaign, 60_000);
+    };
+
     const bootId = setTimeout(() => {
       loadSession();
-      loadCampaign();
+      refreshCampaign();
     }, 0);
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        loadCampaign();
-      }
-    }, 25000);
+
     return () => {
+      disposed = true;
       clearTimeout(bootId);
-      clearInterval(id);
+      if (timer) clearTimeout(timer);
     };
   }, [loadSession, loadCampaign]);
 
-  // بارگذاری درخت‌های سیاره فعلی (فقط هنگام تغییر سیاره) و رفرش ملایم دوره‌ای
+  // بارگذاری اولیه جهان و سپس تازه‌سازی هر ۶۰ ثانیه؛ درخواست‌ها overlap نمی‌شوند.
   useEffect(() => {
+    let disposed = false;
+    let timer = null;
+    let worldInFlight = false;
     const controller = new AbortController();
-    const initialLoadTimer = setTimeout(() => {
-      loadWorld(planetId, controller.signal);
-    }, 0);
 
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        loadWorld(planetId);
+    const refreshWorld = async (signal) => {
+      if (disposed) return;
+      if (document.visibilityState === "visible" && !modalOpenRef.current && !worldInFlight) {
+        worldInFlight = true;
+        try {
+          await loadWorld(planetId, signal);
+        } finally {
+          worldInFlight = false;
+        }
       }
-    }, 20000);
+      if (!disposed) timer = setTimeout(() => refreshWorld(), 60_000);
+    };
+
+    const initialLoadTimer = setTimeout(() => refreshWorld(controller.signal), 0);
 
     return () => {
+      disposed = true;
       clearTimeout(initialLoadTimer);
+      if (timer) clearTimeout(timer);
       controller.abort();
-      clearInterval(id);
       worldReqSeqRef.current += 1;
     };
   }, [planetId, loadWorld]);

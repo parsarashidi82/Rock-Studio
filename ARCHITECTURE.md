@@ -1,6 +1,6 @@
 # 🏛️ راهنمای جامع معماری نرم‌افزار و توسعه استودیو رُک (Rok Studio Architecture Guide)
 
-> **نسخه معماری:** `0.21.0`  
+> **نسخه معماری:** `0.22.0`  
 > **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (`engines.node >=24.0.0` — سازگار با Node 24 محلی و Node 26 ورسل), TiDB Cloud / MySQL, Vercel Blob  
 > **پالت اختصاصی:** مشکی سایبری عمیق (`#050508`) و فیروزه‌ای الکتریک نئونی (`#67E8F9`)
 
@@ -83,7 +83,7 @@ Rock-Studio/
 ├── DESIGN_SYSTEM.md              # مستند جامع دیزاین سیستم و هویت بصری
 ├── vercel.json                   # ریرایت‌های SPA، /api/admin/* و /api/gt/auth/*، هدرهای noindex/no-store و امنیتی و کش CDN
 ├── .nvmrc                        # نسخه Node محلی (24) هم‌راستا با engines در package.json
-└── package.json                  # اسکریپت‌ها (شامل test و check) و وابستگی‌های پروژه (version 0.21.0، engines.node >=24.0.0)
+└── package.json                  # اسکریپت‌ها (شامل test و check) و وابستگی‌های پروژه (version 0.22.0، engines.node >=24.0.0)
 ```
 
 ---

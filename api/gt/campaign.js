@@ -22,7 +22,9 @@ export default async function handler(req, res) {
   try {
     const pool = getPool();
     const campaign = await recalculateCampaign(pool);
-    res.setHeader("Cache-Control", "s-maxage=10, stale-while-revalidate=20");
+    // Campaign state is shared by every visitor; cache it at the CDN for one minute.
+      // This bounds DB reads while keeping the agreed maximum refresh interval.
+      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=30");
     return res.status(200).json(campaign);
   } catch (err) {
     console.error("Campaign API error:", err);
