@@ -120,8 +120,21 @@ function isPositionClear(x, y, rows) {
  * در صورت پر شدن نواحی نزدیک، جستجوی حلقه‌ای/شبکه‌ای سیستماتیک تضمین می‌کند که هیچ دو جزیره‌ای هم‌پوشانی نکنند.
  */
 export async function findIslandPosition(conn, planetId = 1) {
+  // All island allocations share this singleton row lock. It serializes concurrent
+  // registrations across serverless instances, not merely within one warm process.
+  // The caller must already be inside a transaction and keep it open until INSERT.
+  const [lockRows] = await conn.query(
+    "SELECT id FROM campaign_state WHERE id = 1 FOR UPDATE"
+  );
+  if (!lockRows?.length) {
+    throw new Error("CAMPAIGN_POSITION_LOCK_UNAVAILABLE");
+  }
+
+  // This must be a locking read too: callers may have established a REPEATABLE READ
+  // snapshot before waiting for the allocation lock. FOR UPDATE reads the latest
+  // committed island positions after the previous allocator releases the lock.
   const [rows] = await conn.query(
-    "SELECT id, pos_x, pos_y FROM islands WHERE planet_id = ?",
+    "SELECT id, pos_x, pos_y FROM islands WHERE planet_id = ? FOR UPDATE",
     [planetId]
   );
 

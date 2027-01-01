@@ -37,10 +37,12 @@ function AppShell() {
   const particleCount = isMobile ? 320 : 750;
 
   useEffect(() => {
-    if (isAdmin) return;
+    // Growing Together does not consume portfolio project data. Avoid starting an
+    // unrelated API request when users land directly on the campaign experience.
+    if (isAdmin || isGrowingTogether) return;
     initImagePreloader();
     ensureProjectsLoaded();
-  }, [isAdmin]);
+  }, [isAdmin, isGrowingTogether]);
 
   return (
     <>

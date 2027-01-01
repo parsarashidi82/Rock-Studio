@@ -1,6 +1,6 @@
 # 🏛️ راهنمای جامع معماری نرم‌افزار و توسعه استودیو رُک (Rok Studio Architecture Guide)
 
-> **نسخه معماری:** `0.19.34`  
+> **نسخه معماری:** `0.19.35`  
 > **استک فنی:** React 19, Vite 8, Tailwind CSS 4, Framer Motion, Web Audio API, React Router 7, Vercel Serverless Functions (`engines.node >=24.0.0` — سازگار با Node 24 محلی و Node 26 ورسل), TiDB Cloud / MySQL, Vercel Blob  
 > **پالت اختصاصی:** مشکی سایبری عمیق (`#050508`) و فیروزه‌ای الکتریک نئونی (`#67E8F9`)
 
@@ -82,7 +82,8 @@ Rock-Studio/
 ├── README.md                     # راهنمای راه‌اندازی، متغیرهای محیطی، تست، دیپلوی و رولبک
 ├── DESIGN_SYSTEM.md              # مستند جامع دیزاین سیستم و هویت بصری
 ├── vercel.json                   # ریرایت‌های SPA، /api/admin/* و /api/gt/auth/*، هدرهای noindex/no-store و امنیتی و کش CDN
-└── package.json                  # اسکریپت‌ها (شامل test و check) و وابستگی‌های پروژه (version 0.19.34، engines.node >=24.0.0)
+├── .nvmrc                        # نسخه Node محلی (24) هم‌راستا با engines در package.json
+└── package.json                  # اسکریپت‌ها (شامل test و check) و وابستگی‌های پروژه (version 0.19.35، engines.node >=24.0.0)
 ```
 
 ---
@@ -359,7 +360,7 @@ npm run preview
 - `pixelArt.test.mjs`: اعتبارسنجی آرایه پیکسلی، تطابق ثابت `PALETTE_SIZE` با طول واقعی `PAL` و ساختار تمپلیت‌های `TPL` در `src/components/features/GrowingTogether/assets.js` و خروجی `pasteInto`.
 - `rateLimit.test.mjs`: منطق محدودیت نرخ، بازنشانی پنجره زمانی، اولویت هدر `x-vercel-forwarded-for` بر `x-forwarded-for` و سقف حافظه Map در برابر Flood از IPهای متنوع.
 - `auth.test.mjs`: هش و تطبیق رمز عبور، امضا و اعتبارسنجی JWT، رد توکن‌های دستکاری‌شده/منقضی/بدون `sub`، امنیت `parseCookies` در برابر درصد-کدگذاری خراب و اعتبارسنجی ثبت‌نام.
-- `campaign.test.mjs`: منطق پیشرفت مراحل در ۰ و ۱۰۰۰ و ۱۰۰۰۰۰ درخت، انجام نشدن نوشتن در دیتابیس در حالت `persist: false` و عدم هم‌پوشانی جزیره‌های جدید حتی با تصادف اجباری (`Math.random = 0`) و میلی‌تر شدن نواحی مرکزی.
+- `campaign.test.mjs`: منطق پیشرفت مراحل در ۰ و ۱۰۰۰ و ۱۰۰۰۰۰ درخت، انجام نشدن نوشتن در دیتابیس در حالت `persist: false`، قفل ردیفی سراسری روی `campaign_state` (`FOR UPDATE`) و fail-closed بودن تخصیص موقعیت در نبود ردیف قفل (تعداد کل تست‌های پروژه: ۹۷)، و عدم هم‌پوشانی جزیره‌های جدید حتی با تصادف اجباری (`Math.random = 0`) و میلی‌تر شدن نواحی مرکزی.
 - `contact.test.mjs`: تبدیل ارقام فارسی و عربی، حذف CRLF از نام، Honeypot و تله زمانی، و اجرای واقعی هندلر `api/contact.js` با اطمینان کامل از عدم ارسال ایمیل (در تست‌ها متغیرهای `GMAIL_*` همیشه حذف می‌شوند و هیچ اتصال SMTP برقرار نمی‌شود).
 - `handlers.test.mjs` (۱۰ تست): تست هندلرهای واقعی API با `req`/`res` ماک (بدون شبکه و بدون اتصال دیتابیس واقعی) برای کدهای وضعیت `405`, `503`, `400`, `401` (از جمله `401` برای `view` بدون ورود)، هدرهای `Cache-Control`, کوکی خروج، رد `planet` غیرمجاز و گارد Origin/CSRF روی هندلرهای `POST` کمپین (`login`, `register`, `logout`, `trees`, `interact`).
 - `views.test.mjs`: تست منطق و هندلر بازدید یکتا با Pool/Connection ساختگی در حافظه (بدون هیچ اتصال شبکه‌ای): ثبت دقیقاً یک بار برای هر کاربر حتی با کلیک پیاپی و درخواست‌های هم‌زمان، عدم شمارش صاحب درخت و ناشناس‌ها، `commit`/`rollback`/`release` صحیح تراکنش، کش ساخت جدول و عدم افزایش کورکورانه شمارنده در صورت نبود مجوز `CREATE TABLE`.

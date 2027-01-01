@@ -99,6 +99,32 @@ test("recalculateCampaign does not write to DB when persist is false, and writes
   assert.ok(calls.some((sql) => sql.includes("INSERT INTO campaign_state")), "persist path writes cache");
 });
 
+test("findIslandPosition serializes allocation with a database row lock and fails closed if it is missing", async () => {
+  const calls = [];
+  const conn = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("campaign_state")) return [[{ id: 1 }]];
+      return [[]];
+    },
+  };
+
+  assert.deepEqual(await findIslandPosition(conn, 1), { x: 0, y: 60 });
+  assert.match(calls[0].sql, /campaign_state\s+WHERE id = 1 FOR UPDATE/i);
+  assert.match(calls[1].sql, /FROM islands WHERE planet_id = \? FOR UPDATE/i);
+
+  const missingLock = {
+    async query(sql) {
+      if (sql.includes("campaign_state")) return [[]];
+      throw new Error("island query must not run without the allocation lock");
+    },
+  };
+  await assert.rejects(
+    findIslandPosition(missingLock, 1),
+    /CAMPAIGN_POSITION_LOCK_UNAVAILABLE/
+  );
+});
+
 test("findIslandPosition avoids overlaps and deterministic ring fallback never collides", async (t) => {
   const origRandom = Math.random;
   t.after(() => {
@@ -106,7 +132,11 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
   });
 
   // ۱) سیاره خالی → موقعیت شروع پیش‌فرض
-  const emptyConn = { async query() { return [[]]; } };
+  const emptyConn = {
+    async query(sql) {
+      return sql.includes("campaign_state") ? [[{ id: 1 }]] : [[]];
+    },
+  };
   assert.deepEqual(await findIslandPosition(emptyConn, 1), { x: 0, y: 60 });
 
   // ۲) اجبار حلقه تصادفی به شکست با قراردادن مانع در نقطه ثابت تصادفی
@@ -115,7 +145,11 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
     { pos_x: 0, pos_y: 60 },
     { pos_x: 540, pos_y: 60 }, // محل دقیق خروجی تصادفی با random=0 (dist=540, angle=0)
   ];
-  const blockedConn = { async query() { return [existing]; } };
+  const blockedConn = {
+    async query(sql) {
+      return sql.includes("campaign_state") ? [[{ id: 1 }]] : [existing];
+    },
+  };
   const pos = await findIslandPosition(blockedConn, 1);
 
   for (const r of existing) {
@@ -130,13 +164,23 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
       dense.push({ pos_x: gx * 80, pos_y: 60 + gy * 80 });
     }
   }
-  const denseConn = { async query() { return [dense]; } };
+  const denseConn = {
+    async query(sql) {
+      return sql.includes("campaign_state") ? [[{ id: 1 }]] : [dense];
+    },
+  };
   // 4) Rok island footprint is far larger than a normal island, so a new island must
   //    clear Rok's whole 1068-wide art plus margin - not just the normal 520x600 gap.
   //    With Math.random=0 the random path proposes (540,60) relative to the base row;
   //    against a Rok-only world that point is only 540 away and must be rejected.
   for (const r of [{ pos_x: 0, pos_y: 60 }, { pos_x: 540, pos_y: 60 }]) {
-    const rokConn = { async query() { return [[{ id: 2, pos_x: r.pos_x, pos_y: r.pos_y }]]; } };
+    const rokConn = {
+      async query(sql) {
+        return sql.includes("campaign_state")
+          ? [[{ id: 1 }]]
+          : [[{ id: 2, pos_x: r.pos_x, pos_y: r.pos_y }]];
+      },
+    };
     const rokPos = await findIslandPosition(rokConn, 1);
     const overlapRok = !(Math.abs(rokPos.x - 0) > ROK_MIN_GAP_X || Math.abs(rokPos.y - 60) > ROK_MIN_GAP_Y);
     assert.equal(overlapRok, false, `position (${rokPos.x},${rokPos.y}) must clear Rok footprint`);
@@ -150,7 +194,13 @@ test("findIslandPosition avoids overlaps and deterministic ring fallback never c
   //    to the RIGHT of Rok and outside its footprint, even when the only existing
   //    island sits far to the left.
   {
-    const leftConn = { async query() { return [[{ id: 99, pos_x: -3000, pos_y: 60 }]]; } };
+    const leftConn = {
+      async query(sql) {
+        return sql.includes("campaign_state")
+          ? [[{ id: 1 }]]
+          : [[{ id: 99, pos_x: -3000, pos_y: 60 }]];
+      },
+    };
     const rightPos = await findIslandPosition(leftConn, 1);
     assert.deepEqual(rightPos, { x: 1150, y: 60 });
   }

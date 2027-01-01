@@ -5,7 +5,7 @@
 - **آدرس پروداکشن فعلی:** <https://rock-studio-mu.vercel.app>
 - **کمپین Growing Together:** <https://rock-studio-mu.vercel.app/growing-together>
 - **پنل مدیریت پورتفولیو (مخفی از نوبار، `noindex`):** <https://rock-studio-mu.vercel.app/admin>
-- **نسخه فعلی:** `0.19.34`
+- **نسخه فعلی:** `0.19.35`
 
 ---
 
@@ -159,7 +159,7 @@ node -e "import('bcryptjs').then(b => console.log(b.default.hashSync(process.arg
 | `npm run dev` | اجرای Vite (فقط فرانت‌اند) |
 | `npx vercel dev` | اجرای هم‌زمان فرانت‌اند و توابع `/api` به‌صورت محلی |
 | `npm run lint` | بررسی ESLint روی کدهای مرورگر، سرور و تست‌ها (بدون خطا و هشدار) |
-| `npm test` | اجرای ۹۶ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
+| `npm test` | اجرای ۹۷ تست خودکار با `node:test` (بسیار سریع، بدون دیتابیس واقعی و بدون ارسال ایمیل) |
 | `npm run build` | بیلد پروداکشن فرانت‌اند در پوشه `dist/` |
 | `npm run check` | اجرای کامل و پشت‌سرهم `lint` + `test` + `build` (پیش از هر کامیت اجرا شود) |
 | `npm run preview` | مشاهده محلی بیلد نهایی |
