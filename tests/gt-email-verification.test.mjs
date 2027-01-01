@@ -203,6 +203,10 @@ async function runSql(sql, params = []) {
     return [{ insertId: id }];
   }
 
+  if (norm.startsWith("select id from campaign_state where id = 1 for update")) {
+    return [[{ id: 1 }]];
+  }
+
   if (norm.startsWith("select id, pos_x, pos_y from islands where planet_id = ?")) {
     return [
       state.islands

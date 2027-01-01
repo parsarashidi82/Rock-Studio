@@ -14,6 +14,7 @@ dist-ssr
 
 # Environment variables & Vercel local config
 .env
+.env.local
 .env.*
 !.env.example
 .vercel
